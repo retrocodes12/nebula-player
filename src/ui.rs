@@ -140,10 +140,27 @@ pub fn px(base: f32, s: f32) -> u16 {
     (base * s).round().max(6.0) as u16
 }
 
-/// Moves `value` towards `target`, the same at any frame rate. True while it is still on its way.
-pub fn ease(value: &mut f32, target: f32, rate: f32, dt: f32) -> bool {
-    ease_within(value, target, rate, dt, 0.2)
+/// A critically damped spring, the way fluid interfaces move: it starts gently, never overshoots, and a new
+/// target mid-way bends the motion instead of starting it over (held keys glide instead of stepping). `vel`
+/// is its speed, kept beside the value; `omega` how quick (11 ≈ there in four tenths of a second).
+pub fn spring(value: &mut f32, vel: &mut f32, target: f32, omega: f32, dt: f32) -> bool {
+    if (target - *value).abs() < 0.3 && vel.abs() < 6.0 {
+        (*value, *vel) = (target, 0.0);
+        return false;
+    }
+    let mut left = dt.clamp(0.0, 0.1);
+    while left > 0.0 {
+        let h = left.min(1.0 / 240.0);
+        let pull = omega * omega * (target - *value) - 2.0 * omega * *vel;
+        *vel += pull * h;
+        *value += *vel * h;
+        left -= h;
+    }
+    true
 }
+
+/// How quick the page's and the lists' movements are (see `spring`).
+pub const GLIDE: f32 = 11.0;
 
 /// `ease` for values between 0 and 1.
 pub fn ease_unit(value: &mut f32, target: f32, rate: f32, dt: f32) -> bool {
@@ -173,26 +190,29 @@ mod tests {
     }
 
     #[test]
-    fn ease_arrives_and_stops() {
-        let mut v = 0.0;
-        let mut steps = 0;
-        while ease(&mut v, 100.0, 12.0, 1.0 / 60.0) {
-            steps += 1;
-            assert!(steps < 600);
+    fn the_spring_starts_gently_never_overshoots_and_arrives() {
+        let (mut v, mut vel, mut t, mut steps) = (0.0f32, 0.0f32, 0.0f32, Vec::new());
+        while spring(&mut v, &mut vel, 500.0, GLIDE, 1.0 / 60.0) {
+            assert!(v <= 500.0 + 0.01, "no overshoot: {v}");
+            steps.push(v);
+            t += 1.0 / 60.0;
+            assert!(t < 1.5, "it arrives");
         }
-        assert_eq!(v, 100.0);
-        assert!(steps > 10);
+        assert_eq!(v, 500.0);
+        // The first frame moves less than the third: a start, not a snap.
+        assert!(steps[0] < steps[2] - steps[1], "{:?}", &steps[..3]);
+        assert!(t > 0.3 && t < 1.0, "about four tenths to settle: {t}");
     }
 
     #[test]
-    fn ease_is_the_same_at_any_frame_rate() {
-        let (mut a, mut b) = (0.0, 0.0);
-        for _ in 0..30 {
-            ease(&mut a, 100.0, 12.0, 1.0 / 30.0);
+    fn the_spring_is_the_same_at_any_frame_rate() {
+        let (mut a, mut va, mut b, mut vb) = (0.0, 0.0, 0.0, 0.0);
+        for _ in 0..12 {
+            spring(&mut a, &mut va, 100.0, GLIDE, 1.0 / 30.0);
         }
-        for _ in 0..60 {
-            ease(&mut b, 100.0, 12.0, 1.0 / 60.0);
+        for _ in 0..24 {
+            spring(&mut b, &mut vb, 100.0, GLIDE, 1.0 / 60.0);
         }
-        assert!((a - b).abs() < 0.01, "{a} vs {b}");
+        assert!((a - b).abs() < 0.5, "{a} vs {b}");
     }
 }

@@ -16,7 +16,7 @@ use crate::images::{Picture, Pictures, Reply};
 use crate::render::{alpha, Renderer, BLACK, WHITE};
 use crate::text::{Text, REGULAR, SEMIBOLD};
 use crate::theme;
-use crate::ui::{ease, ease_unit, px, Button, Nav, Screen, Services, CONTENT_X, INK_DIM};
+use crate::ui::{ease_unit, px, Button, Nav, Screen, Services, CONTENT_X, INK_DIM};
 use std::collections::VecDeque;
 
 /// Where the focused row stands, under the hero (which stays put, Nuvio's way: rows above the focused one go).
@@ -48,6 +48,8 @@ struct RowView {
     cards: Vec<Card>,
     focus: usize,
     scroll: f32,
+    /// How fast `scroll` is moving (its spring).
+    glide: f32,
     target: f32,
 }
 
@@ -106,6 +108,7 @@ pub struct Home {
     focus_t: f32,
     prev_t: f32,
     scroll_y: f32,
+    glide_y: f32,
     target_y: f32,
     hero: Hero,
     feat: featured::Featured,
@@ -133,6 +136,7 @@ impl Home {
             focus_t: 0.0,
             prev_t: 0.0,
             scroll_y: 0.0,
+            glide_y: 0.0,
             target_y: 0.0,
             hero: Hero::default(),
             feat: featured::Featured { on: true, ..Default::default() },
@@ -157,7 +161,7 @@ impl Home {
         let at = self.rows.iter().position(|r| r.order > row.order).unwrap_or(self.rows.len());
         let mut parts = row.parts.into_iter();
         let cards = row.items.into_iter().map(|item| Card { item, tex: Tex::None, label: None, part: parts.next().unwrap_or(0.0) }).collect();
-        self.rows.insert(at, RowView { order: row.order, gen: 0, title: row.title, more: row.more, cards, focus: 0, scroll: 0.0, target: 0.0 });
+        self.rows.insert(at, RowView { order: row.order, gen: 0, title: row.title, more: row.more, cards, focus: 0, scroll: 0.0, glide: 0.0, target: 0.0 });
         if !self.touched {
             // Nobody has moved yet: the focus belongs to the carousel, or to the top row, whichever answered first.
             self.focus_row = 0;
@@ -194,7 +198,7 @@ impl Home {
         }
         self.feat = featured::Featured { on: self.feat.on, ..Default::default() };
         (self.posters, self.focus_row, self.focus_id, self.prev_id, self.touched) = (0, 0, None, None, false);
-        (self.scroll_y, self.target_y, self.busy) = (0.0, 0.0, true);
+        (self.scroll_y, self.glide_y, self.target_y, self.busy) = (0.0, 0.0, 0.0, true);
     }
 
     pub fn row_count(&self) -> usize {
@@ -292,9 +296,9 @@ impl Home {
     pub fn update(&mut self, dt: f32, now: f32) {
         self.now = now;
         self.frame += 1;
-        let mut busy = ease(&mut self.scroll_y, self.target_y, 12.0, dt);
+        let mut busy = crate::ui::spring(&mut self.scroll_y, &mut self.glide_y, self.target_y, crate::ui::GLIDE, dt);
         for row in &mut self.rows {
-            busy |= ease(&mut row.scroll, row.target, 13.0, dt);
+            busy |= crate::ui::spring(&mut row.scroll, &mut row.glide, row.target, crate::ui::GLIDE, dt);
         }
         busy |= ease_unit(&mut self.focus_t, 1.0, 20.0, dt);
         busy |= ease_unit(&mut self.prev_t, 0.0, 20.0, dt);

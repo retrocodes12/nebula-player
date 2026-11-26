@@ -10,7 +10,7 @@ use crate::signin::SignIn;
 use crate::subs::{self, Style};
 use crate::text::{Text, MEDIUM, REGULAR};
 use crate::theme::{self, INK, INK2, INK3};
-use crate::ui::{ease, px, Button, Nav, Screen, Services};
+use crate::ui::{px, Button, Nav, Screen, Services};
 use crate::who::Who;
 use serde_json::{json, Value};
 
@@ -66,6 +66,8 @@ pub struct Settings {
     /// The focused row of the pane; None while the focus is on the groups.
     row: Option<usize>,
     scroll: f32,
+    /// How fast `scroll` is moving (its spring).
+    glide: f32,
     /// A language is being chosen for this setting: the highlighted entry.
     choosing: Option<(&'static str, usize)>,
     /// Sign out was pressed once; again within the time signs out.
@@ -78,7 +80,7 @@ pub struct Settings {
 
 impl Settings {
     pub fn new(_sv: &Services) -> Settings {
-        Settings { group: 0, row: None, scroll: 0.0, choosing: None, armed_until: 0.0, account: account::load_creds().map(|c| c.name), looked: 0.0, held: false }
+        Settings { group: 0, row: None, scroll: 0.0, glide: 0.0, choosing: None, armed_until: 0.0, account: account::load_creds().map(|c| c.name), looked: 0.0, held: false }
     }
 
     fn rows(&self, sv: &Services) -> Vec<Row> {
@@ -262,7 +264,7 @@ impl Screen for Settings {
     fn update(&mut self, dt: f32, sv: &Services) -> bool {
         // A long group scrolls to keep the focused row in sight.
         let target = if self.held { self.scroll } else { self.row.map_or(0.0, |i| ((i as f32 - 5.0) * PITCH).max(0.0)) };
-        ease(&mut self.scroll, target, 13.0, dt) | (sv.now < self.armed_until)
+        crate::ui::spring(&mut self.scroll, &mut self.glide, target, crate::ui::GLIDE, dt) | (sv.now < self.armed_until)
     }
 
     fn pump(&mut self, _r: &mut Renderer, _t: &mut Text, sv: &Services) -> bool {

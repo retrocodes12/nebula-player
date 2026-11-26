@@ -5,6 +5,9 @@ use crate::render::Renderer;
 use crate::text::Text;
 use crate::ui::{Button, Nav, Screen, Services};
 
+/// The least time between two steps the wheel makes (seconds).
+const WHEEL_GAP: f32 = 0.28;
+
 pub struct App {
     pub sv: Services,
     pub home: Home,
@@ -58,12 +61,17 @@ impl App {
                 changed |= top.hover(id, sv);
             }
         }
-        // The wheel steps like Up and Down; it does not move the focus to what then lies under the pointer.
-        while p.wheel != 0 {
+        // The wheel steps like Up and Down (it does not move the focus to what then lies under the pointer), one
+        // row at a time: a quick turn sends a notch every 20 to 90 ms and each one taken as a row flew the page past
+        // the viewer. One step per WHEEL_GAP; the notches in between are let go.
+        if p.wheel != 0 {
             let up = p.wheel > 0;
-            p.wheel -= p.wheel.signum();
-            self.button(if up { Button::Up } else { Button::Down }, r);
-            changed = true;
+            p.wheel = 0;
+            if self.sv.now - p.wheel_at >= WHEEL_GAP || self.sv.now < p.wheel_at {
+                p.wheel_at = self.sv.now;
+                self.button(if up { Button::Up } else { Button::Down }, r);
+                changed = true;
+            }
         }
         for (x, y) in std::mem::take(&mut p.clicks) {
             let id = crate::point::hit(x, y);

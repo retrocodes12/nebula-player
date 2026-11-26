@@ -14,7 +14,7 @@ use crate::player::PlayerScreen;
 use crate::render::Renderer;
 use crate::signin::qr_modules;
 use crate::text::Text;
-use crate::ui::{ease, Button, Nav, Screen, Services};
+use crate::ui::{Button, Nav, Screen, Services};
 use serde_json::Value;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Duration;
@@ -62,6 +62,8 @@ pub struct Addons {
     mode: Mode,
     logos: Pics,
     scroll: f32,
+    /// How fast `scroll` is moving (its spring).
+    glide: f32,
     signed_in: Option<String>,
     /// The add-ons whose manifest says they have settings.
     configurable: Vec<String>,
@@ -77,7 +79,7 @@ impl Addons {
     pub fn new(sv: &Services) -> Addons {
         let (tx, rx) = channel();
         let (cfg_tx, cfg_rx) = channel();
-        let me = Addons { entries: Vec::new(), rx, tx, busy: true, note: (String::new(), 0.0), row: 0, col: 0, armed: None, changed: false, loaded: false, mode: Mode::List, logos: Pics::new(&sv.loader), scroll: 0.0, signed_in: account::load_creds().map(|c| c.name), configurable: Vec::new(), cfg_rx, cfg_tx, swapping: None, held: false };
+        let me = Addons { entries: Vec::new(), rx, tx, busy: true, note: (String::new(), 0.0), row: 0, col: 0, armed: None, changed: false, loaded: false, mode: Mode::List, logos: Pics::new(&sv.loader), scroll: 0.0, glide: 0.0, signed_in: account::load_creds().map(|c| c.name), configurable: Vec::new(), cfg_rx, cfg_tx, swapping: None, held: false };
         let (agent, tx) = (sv.agent.clone(), me.tx.clone());
         std::thread::spawn(move || {
             let _ = tx.send(addonlist::load(&agent));
@@ -255,7 +257,7 @@ impl Screen for Addons {
             }
         }
         let target = if self.held { self.scroll } else if self.row == 0 { 0.0 } else { ((self.row as f32 - 2.0) * (ROW_H + ROW_GAP)).max(0.0) };
-        ease(&mut self.scroll, target, 13.0, dt) | self.busy | (sv.now < self.note.1) | self.armed.as_ref().is_some_and(|(_, until)| sv.now < *until) | matches!(self.mode, Mode::Pair { .. }) | self.logos.busy(sv.now)
+        crate::ui::spring(&mut self.scroll, &mut self.glide, target, crate::ui::GLIDE, dt) | self.busy | (sv.now < self.note.1) | self.armed.as_ref().is_some_and(|(_, until)| sv.now < *until) | matches!(self.mode, Mode::Pair { .. }) | self.logos.busy(sv.now)
     }
 
     fn pump(&mut self, r: &mut Renderer, _t: &mut Text, sv: &Services) -> bool {

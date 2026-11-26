@@ -59,6 +59,8 @@ pub fn dash(url: &str, fed: bool) -> ! {
     let engine = ahead::Engine::start().expect("a loopback port");
     let (clean, keys) = dash::keys_of(url, &[]);
     let from = std::env::var("NEBULA_FEED_FROM").ok().and_then(|v| v.parse::<f64>().ok());
+    // `NEBULA_CAP=<height>`: the picture the Quality list would choose.
+    dash::set_cap(std::env::var("NEBULA_CAP").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
     let made = dash::start(&engine, &clean, keys, Vec::new(), "en", fed, from);
     let said = |made: &dash::Session| made.status.lock().map(|s| s.clone()).unwrap_or_default();
     let Some(handle) = &made.handle else {

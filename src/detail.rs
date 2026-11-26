@@ -13,7 +13,7 @@ use crate::progress::{self, Watch};
 use crate::render::Renderer;
 use crate::streams::Streams;
 use crate::text::Text;
-use crate::ui::{ease, Button, Nav, Screen, Services};
+use crate::ui::{Button, Nav, Screen, Services};
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver};
 
@@ -44,6 +44,8 @@ pub struct Detail {
     season: usize,
     episode: usize,
     scroll: f32,
+    /// How fast `scroll` is moving (its spring).
+    glide: f32,
     target: f32,
     title: Vec<String>,
     about: Vec<String>,
@@ -95,7 +97,7 @@ impl Detail {
         let mut pics = Pics::new(&sv.loader);
         pics.want(BACKDROP, &item.background, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
         let listed = sv.library.lock().is_ok_and(|doc| mylist::contains(&doc, &item.kind, &item.id));
-        Detail { item, meta: None, rx, waiting: true, pics, zone: Zone::Buttons(0), seasons: Vec::new(), season: 0, episode: 0, scroll: 0.0, target: 0.0, title: Vec::new(), about: Vec::new(), overviews: HashMap::new(), laid_out: false, next: (None, "Play".into()), looked: -10.0, listed, trailer: None }
+        Detail { item, meta: None, rx, waiting: true, pics, zone: Zone::Buttons(0), seasons: Vec::new(), season: 0, episode: 0, scroll: 0.0, glide: 0.0, target: 0.0, title: Vec::new(), about: Vec::new(), overviews: HashMap::new(), laid_out: false, next: (None, "Play".into()), looked: -10.0, listed, trailer: None }
     }
 
     /// The episodes of the chosen season, with their place in the whole list.
@@ -219,7 +221,7 @@ impl Screen for Detail {
     }
 
     fn update(&mut self, dt: f32, sv: &Services) -> bool {
-        ease(&mut self.scroll, self.target, 12.0, dt) | self.pics.busy(sv.now)
+        crate::ui::spring(&mut self.scroll, &mut self.glide, self.target, crate::ui::GLIDE, dt) | self.pics.busy(sv.now)
     }
 
     fn pump(&mut self, r: &mut Renderer, _t: &mut Text, sv: &Services) -> bool {

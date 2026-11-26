@@ -14,7 +14,7 @@ use crate::progress::Watch;
 use crate::release;
 use crate::render::Renderer;
 use crate::text::Text;
-use crate::ui::{ease, Button, Nav, Screen, Services};
+use crate::ui::{Button, Nav, Screen, Services};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 
@@ -73,6 +73,8 @@ pub struct Streams {
     only: Option<String>,
     focus: Focus,
     scroll: f32,
+    /// How fast `scroll` is moving (its spring).
+    glide: f32,
     target: f32,
     chip_scroll: f32,
     /// A row's reason for not playing, shown until this time.
@@ -108,7 +110,7 @@ impl Streams {
         let asked = sv.addons.iter().filter(|a| a.offers("stream", &watch.kind, &watch.id)).map(|a| (a.name.clone(), None)).collect();
         let mut pics = Pics::new(&sv.loader);
         pics.want(BACKDROP, &watch.back, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
-        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, target: 0.0, chip_scroll: 0.0, notice: (String::new(), 0.0), title: Vec::new(), pics, opened: None, picked: false, asked, done_at: None, chosen: None, order: Vec::new(), link: None }
+        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, chip_scroll: 0.0, notice: (String::new(), 0.0), title: Vec::new(), pics, opened: None, picked: false, asked, done_at: None, chosen: None, order: Vec::new(), link: None }
     }
 
     /// The rows the chosen chip lets through, with their place in the whole list.
@@ -234,7 +236,7 @@ impl Screen for Streams {
 
     fn update(&mut self, dt: f32, sv: &Services) -> bool {
         // While add-ons are still answering their chips spin.
-        ease(&mut self.scroll, self.target, 13.0, dt) | (sv.now < self.notice.1) | self.pics.busy(sv.now) | !self.done | (!self.picked && !self.touched && !crate::pick::auto(&sv.prefs).is_empty()) | self.chosen.is_some()
+        crate::ui::spring(&mut self.scroll, &mut self.glide, self.target, crate::ui::GLIDE, dt) | (sv.now < self.notice.1) | self.pics.busy(sv.now) | !self.done | (!self.picked && !self.touched && !crate::pick::auto(&sv.prefs).is_empty()) | self.chosen.is_some()
     }
 
     fn pump(&mut self, r: &mut Renderer, _t: &mut Text, sv: &Services) -> bool {

@@ -95,6 +95,8 @@ pub struct Pointer {
     pub clicks: Vec<(f32, f32)>,
     /// Wheel steps waiting: positive = away from the viewer (up).
     pub wheel: i32,
+    /// When the wheel last moved the focus (seconds).
+    pub wheel_at: f32,
     /// The arrow is on screen (as far as this app made it so).
     pub arrow: bool,
     /// When OK last came as a key and as a click (seconds): one press can come as both.

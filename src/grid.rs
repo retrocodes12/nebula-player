@@ -5,7 +5,7 @@ use crate::images::Loader;
 use crate::pics::Pics;
 use crate::render::Renderer;
 use crate::text::Text;
-use crate::ui::{ease, ease_unit, Button, Services};
+use crate::ui::{ease_unit, Button, Services};
 
 const GAP: f32 = 24.0;
 const PITCH_X: f32 = CARD_W + GAP;
@@ -29,6 +29,8 @@ pub struct Grid {
     focus: usize,
     lit: f32,
     scroll: f32,
+    /// How fast `scroll` is moving (its spring).
+    glide: f32,
     target: f32,
     pics: Pics,
 }
@@ -49,7 +51,7 @@ pub fn step(at: usize, len: usize, cols: usize, b: Button) -> Option<usize> {
 
 impl Grid {
     pub fn new(loader: &Loader, cols: usize, x0: f32, y0: f32) -> Grid {
-        Grid { cells: Vec::new(), cols, x0, y0, focus: 0, lit: 0.0, scroll: 0.0, target: 0.0, pics: Pics::new(loader) }
+        Grid { cells: Vec::new(), cols, x0, y0, focus: 0, lit: 0.0, scroll: 0.0, glide: 0.0, target: 0.0, pics: Pics::new(loader) }
     }
 
     pub fn set(&mut self, r: &mut Renderer, loader: &Loader, items: Vec<Item>) {
@@ -118,7 +120,7 @@ impl Grid {
     }
 
     pub fn update(&mut self, dt: f32, focused: bool, sv: &Services) -> bool {
-        ease(&mut self.scroll, self.target, 12.0, dt) | ease_unit(&mut self.lit, if focused { 1.0 } else { 0.0 }, 20.0, dt) | self.pics.busy(sv.now)
+        crate::ui::spring(&mut self.scroll, &mut self.glide, self.target, crate::ui::GLIDE, dt) | ease_unit(&mut self.lit, if focused { 1.0 } else { 0.0 }, 20.0, dt) | self.pics.busy(sv.now)
     }
 
     pub fn pump(&mut self, r: &mut Renderer, sv: &Services) -> bool {

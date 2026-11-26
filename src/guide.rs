@@ -124,6 +124,7 @@ pub struct Guide {
     at: (usize, usize),
     from: f64,
     scroll: (f32, f32),
+    glide: (f32, f32),
     status: String,
     /// The pointer gave the focus to a block: the guide stays where it is.
     held: bool,
@@ -149,7 +150,7 @@ impl Guide {
             }
             let _ = tx.send(raw);
         });
-        Guide { rx: Some(rx), raw: Vec::new(), lanes: Vec::new(), at: (0, 0), from: 0.0, scroll: (0.0, 0.0), status: "Looking for what is on\u{2026}".into(), held: false }
+        Guide { rx: Some(rx), raw: Vec::new(), lanes: Vec::new(), at: (0, 0), from: 0.0, glide: (0.0, 0.0), scroll: (0.0, 0.0), status: "Looking for what is on\u{2026}".into(), held: false }
     }
 
     fn rebuild(&mut self) {
@@ -204,7 +205,7 @@ impl Screen for Guide {
         let tx = if x0 < self.scroll.0 || x0 > self.scroll.0 + 1300.0 { (x0 - HOUR).max(0.0) } else { self.scroll.0 };
         let ty = (self.at.0 as f32 * LANE - 600.0).max(0.0).max(0.0);
         let ty = if self.at.0 as f32 * LANE < self.scroll.1 { self.at.0 as f32 * LANE } else { ty.max(self.scroll.1.min(self.at.0 as f32 * LANE)) };
-        crate::ui::ease(&mut self.scroll.0, tx, 12.0, dt) | crate::ui::ease(&mut self.scroll.1, ty, 12.0, dt)
+        crate::ui::spring(&mut self.scroll.0, &mut self.glide.0, tx, crate::ui::GLIDE, dt) | crate::ui::spring(&mut self.scroll.1, &mut self.glide.1, ty, crate::ui::GLIDE, dt)
     }
 
     fn pump(&mut self, _r: &mut Renderer, _t: &mut Text, _sv: &Services) -> bool {
