@@ -1,0 +1,10 @@
+Fonts in this folder, used to draw titles and subtitles in other scripts:
+
+- Noto Sans and the Noto Sans fonts for Arabic, Bengali, Devanagari, Gujarati,
+  Gurmukhi, Hebrew, Kannada, Malayalam, Tamil, Telugu and Thai: copyright the
+  Noto Project Authors, under the SIL Open Font License 1.1
+  (https://openfontlicense.org; the same text as ../OFL.txt).
+- DroidSansFallbackFull: copyright The Android Open Source Project, under the
+  Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+
+The Geist fonts in the folder above are under the SIL Open Font License 1.1 (../OFL.txt).

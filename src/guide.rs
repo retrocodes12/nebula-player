@@ -1,0 +1,312 @@
+//! The guide, as the web player has it on a TV: what the add-ons' live and
+//! event catalogs say is on now and later, in lanes by sport or channel group
+//! along a time line. A catalog counts as a schedule when something on its
+//! first page has a start time or is live.
+use crate::addon::{self, Item};
+use crate::detail::Detail;
+use crate::render::{Renderer, BLACK, WHITE};
+use crate::text::{Text, MEDIUM, MONO, REGULAR};
+use crate::theme;
+use crate::ui::{px, Button, Nav, Screen, Services, CONTENT_X};
+use serde_json::Value;
+use std::sync::mpsc::{channel, Receiver};
+
+const LABEL: f32 = 260.0;
+const HOUR: f32 = 420.0;
+const LANE: f32 = 92.0;
+const TOP: f32 = 250.0;
+
+/// When something starts (ms since 1970): `released` with a time, or "2026-11-25 19:30" in `releaseInfo` or `time`.
+pub fn start(m: &Value) -> Option<f64> {
+    let parse = |s: &str| -> Option<f64> {
+        let s = s.trim().trim_end_matches(['Z', 'z']).trim_end_matches(" UTC").trim_end_matches(" GMT").trim_end_matches("UTC").trim();
+        let (d, t) = s.split_once(['T', ' '])?;
+        let d: Vec<i64> = d.split('-').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+        let t: Vec<i64> = t.split('.').next()?.split(':').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+        let (&[y, mo, da], &[h, mi, ..]) = (&d[..], &t[..]) else { return None };
+        let sec = t.get(2).copied().unwrap_or(0);
+        // Days from 1970 by the civil calendar.
+        let (yy, mm) = if mo <= 2 { (y - 1, mo + 9) } else { (y, mo - 3) };
+        let era = yy.div_euclid(400);
+        let yoe = yy - era * 400;
+        let doy = (153 * mm + 2) / 5 + da - 1;
+        let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+        Some(((days * 86400 + h * 3600 + mi * 60 + sec) * 1000) as f64)
+    };
+    let released = m["released"].as_str().filter(|r| r.len() >= 16 && r.as_bytes().get(10).is_some_and(|c| *c == b'T')).and_then(|r| parse(&r[..r.find(['+']).unwrap_or(r.len())]));
+    released.or_else(|| [&m["releaseInfo"], &m["time"]].into_iter().filter_map(|v| v.as_str()).find_map(|s| s.contains(':').then(|| parse(s)).flatten()))
+}
+
+pub fn is_live(m: &Value) -> bool {
+    m["isLive"] == true || (m["releaseInfo"].as_str().is_some_and(|r| r.chars().filter(|c| c.is_alphanumeric()).collect::<String>().eq_ignore_ascii_case("live")) && start(m).is_none())
+}
+
+/// How long it runs, in minutes: its own runtime, else what its sport usually takes.
+pub fn minutes(m: &Value) -> f64 {
+    let r = m["runtime"].as_str().map(str::to_string).or(m["runtime"].as_u64().map(|n| n.to_string())).unwrap_or_default();
+    if let Ok(n) = r.trim().parse::<f64>() {
+        return n;
+    }
+    let num = |unit: char| r.split(unit).next().and_then(|p| p.split_whitespace().last()).and_then(|n| n.parse::<f64>().ok());
+    if r.contains('h') || r.contains("min") {
+        return num('h').unwrap_or(0.0) * 60.0 + if r.contains('m') { num('m').unwrap_or(0.0) } else { 0.0 };
+    }
+    let sport = m["genre"].as_str().or(m["genres"][0].as_str()).unwrap_or("").to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| sport.contains(w));
+    if has(&["american football", "nfl", "ncaaf"]) { 210.0 } else if has(&["baseball", "mlb"]) || has(&["fight", "ufc", "boxing", "mma", "wwe"]) { 180.0 } else if has(&["basketball", "nba", "hockey", "nhl", "tennis"]) { 150.0 } else if has(&["cricket"]) { 240.0 } else if has(&["golf"]) { 300.0 } else if has(&["motorsport", "formula", "f1", "nascar", "motogp"]) { 120.0 } else if has(&["rugby"]) { 110.0 } else if has(&["football", "soccer", "league", "liga", "cup", "uefa", "premier"]) { 115.0 } else { 120.0 }
+}
+
+pub fn group(m: &Value) -> String {
+    let g = m["genre"].as_str().or(m["genres"][0].as_str()).unwrap_or("").trim().to_string();
+    if g.is_empty() { "Other".into() } else { g }
+}
+
+#[derive(Clone)]
+pub struct Slot {
+    pub item: Item,
+    pub start: f64,
+    pub end: f64,
+    pub live: bool,
+}
+
+/// The window's items grouped, each group in lanes where nothing overlaps; groups with something live first.
+pub fn build(raw: &[(Value, usize)], now: f64) -> Vec<(String, Vec<Vec<Slot>>)> {
+    let mut items: Vec<(String, Slot, bool)> = Vec::new();
+    for (m, addon_ix) in raw {
+        let Some(id) = m["id"].as_str() else { continue };
+        let (st, live) = (start(m), is_live(m));
+        if st.is_none() && !live {
+            continue;
+        }
+        if let Some(prev) = items.iter().position(|x| x.1.item.id == id) {
+            if items[prev].2 || st.is_none() {
+                continue;
+            }
+            items.remove(prev);
+        }
+        let dur = minutes(m) * 60_000.0;
+        let (s, mut e) = st.map_or((now - 90.0 * 60_000.0, now + 60.0 * 60_000.0), |s| (s, s + dur));
+        if live {
+            e = e.max(now + 15.0 * 60_000.0);
+        }
+        let Some(item) = addon::item_of(m, *addon_ix) else { continue };
+        items.push((group(m), Slot { item, start: s, end: e, live }, st.is_some()));
+    }
+    items.retain(|x| x.1.end > now && x.1.start < now + 48.0 * 3_600_000.0);
+    let mut groups: Vec<(String, Vec<Slot>)> = Vec::new();
+    for (g, slot, _) in items {
+        match groups.iter_mut().find(|x| x.0 == g) {
+            Some(x) => x.1.push(slot),
+            None => groups.push((g, vec![slot])),
+        }
+    }
+    let mut out: Vec<(String, Vec<Vec<Slot>>, bool, f64)> = groups.into_iter().map(|(name, mut list)| {
+        list.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.item.name.cmp(&b.item.name)));
+        let (live, first) = (list.iter().any(|s| s.live), list[0].start);
+        let mut lanes: Vec<Vec<Slot>> = Vec::new();
+        for s in list {
+            match lanes.iter_mut().find(|l| l.last().is_some_and(|x| x.end <= s.start)) {
+                Some(l) => l.push(s),
+                None => lanes.push(vec![s]),
+            }
+        }
+        (name, lanes, live, first)
+    }).collect();
+    out.sort_by(|a, b| b.2.cmp(&a.2).then(a.3.total_cmp(&b.3)));
+    out.into_iter().map(|(n, l, _, _)| (n, l)).collect()
+}
+
+pub struct Guide {
+    rx: Option<Receiver<Vec<(Value, usize)>>>,
+    raw: Vec<(Value, usize)>,
+    /// Every lane (group name on its first), flattened.
+    lanes: Vec<(String, Vec<Slot>)>,
+    at: (usize, usize),
+    from: f64,
+    scroll: (f32, f32),
+    status: String,
+    /// The pointer gave the focus to a block: the guide stays where it is.
+    held: bool,
+}
+
+fn now_ms() -> f64 {
+    crate::addonlist::now_ms()
+}
+
+impl Guide {
+    pub fn new(sv: &Services) -> Guide {
+        let (tx, rx) = channel();
+        let jobs: Vec<(String, String, String, usize)> = sv.addons.iter().enumerate().flat_map(|(i, a)| a.browsable().into_iter().filter(|(t, _, _)| !matches!(t.as_str(), "movie" | "series" | "anime")).map(move |(t, id, _)| (a.base.clone(), t, id, i))).collect();
+        let agent = sv.agent.clone();
+        std::thread::spawn(move || {
+            let mut raw = Vec::new();
+            for (base, kind, id, ix) in jobs {
+                let Some(d) = addon::get_json(&agent, &format!("{base}/catalog/{}/{}.json", addon::url_part(&kind), addon::url_part(&id))) else { continue };
+                let metas = d["metas"].as_array().cloned().unwrap_or_default();
+                if metas.iter().any(|m| start(m).is_some() || is_live(m)) {
+                    raw.extend(metas.into_iter().map(|m| (m, ix)));
+                }
+            }
+            let _ = tx.send(raw);
+        });
+        Guide { rx: Some(rx), raw: Vec::new(), lanes: Vec::new(), at: (0, 0), from: 0.0, scroll: (0.0, 0.0), status: "Looking for what is on\u{2026}".into(), held: false }
+    }
+
+    fn rebuild(&mut self) {
+        let now = now_ms();
+        let half = 30.0 * 60_000.0;
+        self.from = (now / half).floor() * half - half;
+        self.lanes = build(&self.raw, now).into_iter().flat_map(|(g, lanes)| lanes.into_iter().enumerate().map(move |(i, l)| (if i == 0 { g.clone() } else { String::new() }, l))).collect();
+        self.status = if self.lanes.is_empty() { "Nothing on now or later from your add-ons.".into() } else { String::new() };
+        // The first thing on now.
+        self.at = (0, self.lanes.first().map_or(0, |l| l.1.iter().position(|s| s.end > now).unwrap_or(0)));
+    }
+
+    fn x(&self, t: f64) -> f32 {
+        LABEL + ((t.max(self.from) - self.from) / 3_600_000.0) as f32 * HOUR
+    }
+
+    /// In the lane above or below: the block that overlaps the lit one most, else the nearest.
+    fn pick(&self, lane: usize) -> usize {
+        let Some(cur) = self.lanes.get(self.at.0).and_then(|l| l.1.get(self.at.1)) else { return 0 };
+        let row = &self.lanes[lane].1;
+        let over = |s: &Slot| cur.end.min(s.end) - cur.start.max(s.start);
+        (0..row.len()).max_by(|a, b| over(&row[*a]).total_cmp(&over(&row[*b]))).unwrap_or(0)
+    }
+}
+
+impl Screen for Guide {
+    fn key(&mut self, b: Button, sv: &Services) -> Nav {
+        self.held = false;
+        let (lane, ix) = self.at;
+        let len = self.lanes.get(lane).map_or(0, |l| l.1.len());
+        match b {
+            Button::Back | Button::Exit => return Nav::Pop,
+            Button::Left if ix > 0 => self.at.1 -= 1,
+            Button::Left => return Nav::Pop,
+            Button::Right if ix + 1 < len => self.at.1 += 1,
+            Button::Up if lane > 0 => self.at = (lane - 1, self.pick(lane - 1)),
+            Button::Down if lane + 1 < self.lanes.len() => self.at = (lane + 1, self.pick(lane + 1)),
+            Button::Ok => {
+                if let Some(s) = self.lanes.get(lane).and_then(|l| l.1.get(ix)) {
+                    return Nav::Push(Box::new(Detail::new(s.item.clone(), sv)));
+                }
+            }
+            _ => {}
+        }
+        Nav::Stay
+    }
+
+    fn update(&mut self, dt: f32, _sv: &Services) -> bool {
+        // Keep the lit block in view: its start an hour in from the labels, its lane under the ruler.
+        let Some(s) = self.lanes.get(self.at.0).and_then(|l| l.1.get(self.at.1)).filter(|_| !self.held) else { return false };
+        let x0 = self.x(s.start) - LABEL;
+        let tx = if x0 < self.scroll.0 || x0 > self.scroll.0 + 1300.0 { (x0 - HOUR).max(0.0) } else { self.scroll.0 };
+        let ty = (self.at.0 as f32 * LANE - 600.0).max(0.0).max(0.0);
+        let ty = if self.at.0 as f32 * LANE < self.scroll.1 { self.at.0 as f32 * LANE } else { ty.max(self.scroll.1.min(self.at.0 as f32 * LANE)) };
+        crate::ui::ease(&mut self.scroll.0, tx, 12.0, dt) | crate::ui::ease(&mut self.scroll.1, ty, 12.0, dt)
+    }
+
+    fn pump(&mut self, _r: &mut Renderer, _t: &mut Text, _sv: &Services) -> bool {
+        let Some(raw) = self.rx.as_ref().and_then(|rx| rx.try_recv().ok()) else { return false };
+        (self.rx, self.raw) = (None, raw);
+        self.rebuild();
+        true
+    }
+
+    fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
+        let s = sv.s;
+        let now = now_ms();
+        theme::header(r, t, s, "Live and upcoming", "Guide");
+        if !self.status.is_empty() {
+            t.draw(r, REGULAR, px(theme::BODY, s), CONTENT_X * s, 220.0 * s, &self.status, theme::INK2);
+            return;
+        }
+        let ox = CONTENT_X - self.scroll.0;
+        r.clip(Some([(CONTENT_X + LABEL) * s, (TOP - 40.0) * s, (1880.0 - CONTENT_X - LABEL) * s, (1080.0 - TOP + 40.0) * s]));
+        // The ruler: every half hour, "Now" where it is.
+        let mut tm = self.from;
+        while self.x(tm) - self.scroll.0 < 1920.0 {
+            let x = ox + self.x(tm) - CONTENT_X;
+            let clock = crate::ui::clock_at(tm);
+            t.draw(r, MONO, px(theme::FACTS, s), (x + 8.0) * s, (TOP - 14.0) * s, &clock.to_uppercase(), theme::INK3);
+            r.fill(x * s, (TOP - 32.0) * s, 1.0_f32.max(s), 1080.0 * s, theme::HAIR);
+            tm += 30.0 * 60_000.0;
+        }
+        for (li, (_, lane)) in self.lanes.iter().enumerate() {
+            let y = TOP + li as f32 * LANE - self.scroll.1;
+            if !(TOP - LANE..1080.0).contains(&y) {
+                continue;
+            }
+            for (bi, slot) in lane.iter().enumerate() {
+                let (x0, x1) = (ox + self.x(slot.start) - CONTENT_X, ox + self.x(slot.end) - CONTENT_X);
+                if x1 < CONTENT_X + LABEL || x0 > 1920.0 {
+                    continue;
+                }
+                let lit = self.at == (li, bi);
+                let on = slot.start <= now && slot.end > now;
+                let w = (x1 - x0 - 6.0).max(40.0);
+                r.rrect(x0 * s, (y + 6.0) * s, w * s, (LANE - 12.0) * s, theme::R * s, if lit { WHITE } else if on { [255, 255, 255, 30] } else { theme::LIFT });
+                if on && !lit {
+                    // On now: an accent edge.
+                    r.rrect(x0 * s, (y + 6.0) * s, 4.0 * s, (LANE - 12.0) * s, 2.0 * s, theme::accent());
+                }
+                let (left, right, top) = (x0.max(CONTENT_X + LABEL), (x0 + w).min(1880.0), (y + 6.0).max(TOP - 40.0));
+                crate::point::spot(left * s, top * s, (right - left) * s, (y + LANE - 6.0 - top) * s, crate::point::id(1, crate::point::pair(li, bi)));
+                let ink = if lit { BLACK } else { WHITE };
+                let name = t.ellipsis(MEDIUM, px(theme::SMALL, s), &slot.item.name, (w - 28.0).max(10.0) * s, false);
+                t.draw(r, MEDIUM, px(theme::SMALL, s), (x0.max(CONTENT_X + LABEL) + 16.0) * s, (y + 40.0) * s, &name, ink);
+                let when = if slot.live { "LIVE".to_string() } else { format!("{} to {}", crate::ui::clock_at(slot.start), crate::ui::clock_at(slot.end)) };
+                t.draw(r, MONO, px(theme::FACTS, s), (x0.max(CONTENT_X + LABEL) + 16.0) * s, (y + 68.0) * s, &when.to_uppercase(), if lit { [0, 0, 0, 170] } else if slot.live { theme::accent() } else { theme::INK3 });
+            }
+        }
+        // Now.
+        let nx = ox + self.x(now) - CONTENT_X;
+        r.fill(nx * s, (TOP - 32.0) * s, 2.0 * s, 1080.0 * s, theme::accent());
+        r.clip(None);
+        // The groups' names on the left.
+        r.fill(0.0, TOP * s, (CONTENT_X + LABEL) * s, 1080.0 * s, BLACK);
+        crate::point::cover(0.0, TOP * s, (CONTENT_X + LABEL) * s, 1080.0 * s);
+        for (li, (name, _)) in self.lanes.iter().enumerate() {
+            let y = TOP + li as f32 * LANE - self.scroll.1;
+            if !name.is_empty() && (TOP - 10.0..1080.0).contains(&y) {
+                let n = t.ellipsis(MEDIUM, px(theme::SMALL, s), name, (LABEL - 24.0) * s, false);
+                t.draw(r, MEDIUM, px(theme::SMALL, s), CONTENT_X * s, (y + 52.0) * s, &n, if self.at.0 == li { WHITE } else { theme::INK3 });
+            }
+        }
+    }
+
+    fn hover(&mut self, id: u64, _sv: &Services) -> bool {
+        let at = crate::point::unpair(crate::point::n(id));
+        if at == self.at || self.lanes.get(at.0).is_none_or(|l| at.1 >= l.1.len()) {
+            return false;
+        }
+        (self.at, self.held) = (at, true);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_schedule_is_read_and_put_in_lanes() {
+        let at = start(&json!({ "releaseInfo": "2026-11-25 19:30" })).unwrap();
+        assert_eq!(at, start(&json!({ "released": "2026-11-25T19:30:00.000Z" })).unwrap());
+        assert_eq!(at, 1_795_635_000_000.0);
+        assert!(start(&json!({ "releaseInfo": "2026" })).is_none());
+        assert!(is_live(&json!({ "releaseInfo": "🔴 LIVE" })));
+        assert_eq!(minutes(&json!({ "genre": "Cricket" })), 240.0);
+        assert_eq!(minutes(&json!({ "runtime": "1h 45m" })), 105.0);
+        let now = at;
+        let m = |id: &str, g: &str, when: &str| (json!({ "id": id, "name": id, "type": "tv", "genre": g, "releaseInfo": when, "poster": "p" }), 0usize);
+        let raw = vec![m("a", "Football", "2026-11-25 19:30"), m("b", "Football", "2026-11-25 20:00"), m("c", "Football", "2026-11-25 22:00"), m("d", "Tennis", "2026-11-25 23:00"), (json!({ "id": "e", "name": "e", "type": "tv", "genre": "Tennis", "isLive": true }), 0)];
+        let g = build(&raw, now);
+        // Tennis has something live: it comes first. Football's overlapping two take two lanes; the late one joins the first.
+        assert_eq!(g[0].0, "Tennis");
+        let fb = &g[1].1;
+        assert_eq!(fb.iter().map(|l| l.iter().map(|s| s.item.id.as_str()).collect::<String>()).collect::<Vec<_>>(), ["ac", "b"]);
+    }
+}

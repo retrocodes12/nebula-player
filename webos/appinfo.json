@@ -1,0 +1,13 @@
+{
+  "id": "com.nebula.player.native",
+  "version": "0.2.0",
+  "vendor": "Nebula",
+  "type": "native",
+  "main": "nebula-native",
+  "title": "Nebula Beta",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#141414",
+  "bgColor": "#000000",
+  "spinnerOnLaunch": false
+}

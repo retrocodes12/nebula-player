@@ -1,0 +1,374 @@
+//! Settings, as the web player lays them out: the groups on the left, the
+//! chosen group's rows on the right. What is chosen here is the profile's own
+//! setting everywhere (the account keeps it); looks of subtitles and a few
+//! choices about this TV stay on the TV.
+use crate::account;
+use crate::addons::Addons;
+use crate::prefs;
+use crate::render::{Renderer, BLACK, WHITE};
+use crate::signin::SignIn;
+use crate::subs::{self, Style};
+use crate::text::{Text, MEDIUM, REGULAR};
+use crate::theme::{self, INK, INK2, INK3};
+use crate::ui::{ease, px, Button, Nav, Screen, Services};
+use crate::who::Who;
+use serde_json::{json, Value};
+
+const GROUPS: [(&str, &str); 7] = [
+    ("Profile", "Sign in once and your add-ons, progress and My List follow you to every device."),
+    ("Playback", "How the player behaves. These follow your profile to your other devices."),
+    ("Streams", "How a title's streams are listed, and whether the player picks one for you."),
+    ("Home", "What Home is made of, and the order it comes in."),
+    ("Subtitles and sound", "Languages follow your profile; how subtitles look stays on this TV."),
+    ("Add-ons", "Where catalogs, streams and subtitles come from."),
+    ("About", "This app."),
+];
+const PANE_X: f32 = 640.0;
+const PANE_W: f32 = 1184.0;
+const ROWS_Y: f32 = 248.0;
+const PITCH: f32 = 104.0;
+
+type Choices = &'static [(&'static str, &'static str)];
+
+enum Kind {
+    /// One of a few values of a synced setting: its key, the choices, which is the default.
+    Choice(&'static str, Choices, usize),
+    /// A synced on/off setting and what it is when never set.
+    Toggle(&'static str, bool),
+    /// The same, read as Show and Hide.
+    Shown(&'static str, bool),
+    Lang(&'static str),
+    /// One of the subtitle looks (its place in the panel's order).
+    Look(usize),
+    SignIn,
+    SignOut,
+    Switch,
+    AskWho,
+    Buffer,
+    Addons,
+    Support,
+    Manage,
+    /// A tracking service's page.
+    Track(&'static str),
+    Party,
+    Info,
+}
+
+struct Row {
+    name: &'static str,
+    sub: String,
+    value: String,
+    kind: Kind,
+}
+
+pub struct Settings {
+    group: usize,
+    /// The focused row of the pane; None while the focus is on the groups.
+    row: Option<usize>,
+    scroll: f32,
+    /// A language is being chosen for this setting: the highlighted entry.
+    choosing: Option<(&'static str, usize)>,
+    /// Sign out was pressed once; again within the time signs out.
+    armed_until: f32,
+    account: Option<String>,
+    looked: f32,
+    /// The pointer gave the focus to a row: the pane stays where it is (it would slide under the pointer).
+    held: bool,
+}
+
+impl Settings {
+    pub fn new(_sv: &Services) -> Settings {
+        Settings { group: 0, row: None, scroll: 0.0, choosing: None, armed_until: 0.0, account: account::load_creds().map(|c| c.name), looked: 0.0, held: false }
+    }
+
+    fn rows(&self, sv: &Services) -> Vec<Row> {
+        let p = &sv.prefs;
+        let choice = |name: &'static str, sub: &str, key: &'static str, list: Choices, default: usize| {
+            let now = prefs::text(p, key);
+            let at = list.iter().position(|(v, _)| *v == now).unwrap_or(default);
+            Row { name, sub: sub.to_string(), value: list[at].1.to_string(), kind: Kind::Choice(key, list, default) }
+        };
+        let toggle = |name: &'static str, sub: &str, key: &'static str, default: bool| {
+            let on = prefs::get(p, key).as_bool().unwrap_or(default);
+            Row { name, sub: sub.to_string(), value: if on { "On" } else { "Off" }.to_string(), kind: Kind::Toggle(key, default) }
+        };
+        let shown = |name: &'static str, sub: &str, key: &'static str, default: bool| {
+            let on = prefs::get(p, key).as_bool().unwrap_or(default);
+            Row { name, sub: sub.to_string(), value: if on { "Show" } else { "Hide" }.to_string(), kind: Kind::Shown(key, default) }
+        };
+        let shown_toggle = |name: &'static str, sub: &str, key: &'static str| toggle(name, sub, key, true);
+        let lang = |name: &'static str, sub: &str, key: &'static str| {
+            let code = prefs::text(p, key);
+            Row { name, sub: sub.to_string(), value: if code.is_empty() { "English (not chosen)".to_string() } else { prefs::lang_name(&code).to_string() }, kind: Kind::Lang(key) }
+        };
+        let plain = |name: &'static str, sub: String, value: &str, kind: Kind| Row { name, sub, value: value.to_string(), kind };
+        match self.group {
+            0 => {
+                let mut rows = Vec::new();
+                match &self.account {
+                    Some(name) => {
+                        let armed = sv.now < self.armed_until;
+                        rows.push(plain("Signed in", format!("As {}. Your add-ons, progress and My List are in step with your other devices.", if name.is_empty() { "your profile" } else { name }), if armed { "Press again to sign out" } else { "Sign out of this TV" }, Kind::SignOut));
+                        rows.push(plain("Manage profiles", "Add one, rename, change a colour, or remove one. Up to six.".to_string(), "Open", Kind::Manage));
+                        if sv.profiles.lock().is_ok_and(|l| l.len() > 1) {
+                            let who = sv.profiles.lock().ok().and_then(|l| l.iter().find(|x| x.id == account::viewer().0).map(|x| x.name.clone())).unwrap_or_default();
+                            rows.push(plain("Who's watching", format!("Now: {who}. Each profile has its own history, list and settings."), "Switch", Kind::Switch));
+                            rows.push(plain("Ask at launch", "Ask who's watching every time the app opens.".to_string(), if account::device("who_ask") == "0" { "Off" } else { "On" }, Kind::AskWho));
+                        }
+                    }
+                    None => rows.push(plain("Sign in or create a profile", "Sync add-ons, progress and My List across your devices.".to_string(), "Sign in", Kind::SignIn)),
+                }
+                rows
+            }
+            1 => vec![
+                choice("Seek step", "How far left and right jump.", "seekStep", &[("5", "5 s"), ("10", "10 s"), ("15", "15 s"), ("30", "30 s")], 1),
+                toggle("Next episode by itself", "The next episode starts after a countdown.", "autoplay", true),
+                choice("Offer the next episode", "How long before the end its card comes up.", "upnextAt", &[("25", "25 s before the end"), ("45", "45 s before the end"), ("60", "60 s before the end")], 0),
+                choice("Countdown", "How long the card waits before it starts.", "countdown", &[("5", "5 s"), ("8", "8 s"), ("15", "15 s")], 1),
+                choice("Intros and recaps", "For episodes whose intro is known.", "skip", &[("button", "Show a Skip button"), ("auto", "Skip by themselves"), ("off", "Leave them")], 0),
+                choice("When you come back", "To a title you did not finish.", "resume", &[("resume", "Go on where you stopped"), ("over", "Start over")], 0),
+                choice("Right-hand time", "At the end of the scrubber.", "timeDisplay", &[("left", "Time left"), ("total", "Whole length")], 0),
+                toggle("Pause board", "The title and time left while paused.", "pauseBoard", true),
+                choice("Controls hide after", "With no press.", "controlsHide", &[("2", "2 s"), ("3.5", "3.5 s"), ("6", "6 s")], 1),
+                toggle("Clock", "The time, and when this ends, in the player.", "clock", true),
+                plain("Watch party", "Watch with friends on other devices: the same moment, in step. Start one from the player, or join with a code.".to_string(), "Join", Kind::Party),
+                shown_toggle("Share my stream", "When you host, friends play your link · Off: each plays the same file from their own add-ons, and your link (with any debrid key in it) stays here", "partyShare"),
+                plain("Trakt", "Adds the films and episodes you watch to your Trakt history".to_string(), "Open", Kind::Track("trakt")),
+                plain("Simkl", "Adds the films and episodes you watch to your Simkl history".to_string(), "Open", Kind::Track("simkl")),
+                plain("Buffer ahead", "The app fetches the stream ahead into memory, so a slow moment does not stop the film.".to_string(), if account::device("buffer") == "off" { "Off" } else { "On" }, Kind::Buffer),
+            ],
+            2 => vec![
+                choice("Order streams", "Within each add-on", "streamSort", &[("listed", "As listed"), ("quality", "Best quality first"), ("size", "Smallest first")], 0),
+                choice("Minimum quality", "Rows below it are hidden · Rows that do not say stay", "minRes", &[("any", "Any"), ("720", "720p"), ("1080", "1080p"), ("2160", "4K")], 0),
+                choice("Play the best stream by itself", "Skips the list", "autoPick", &[("off", "Off"), ("same", "Same as last time"), ("first", "First stream")], 0),
+                choice("Wait for add-ons before choosing", "How long a slow add-on gets before the pick is made", "pickWait", &[("3", "3 s"), ("6", "6 s"), ("10", "10 s")], 1),
+            ],
+            3 => vec![
+                shown("Featured carousel", "The full-bleed showcase at the top of Home", "hero", true),
+                choice("Featured changes every", "How often the carousel moves on by itself", "heroInterval", &[("off", "Off"), ("6", "6 s"), ("10", "10 s"), ("20", "20 s")], 2),
+                // Chosen rows (picked on another device) is shown as it is and left alone: this TV cannot choose rows.
+                if prefs::text(p, "heroMode") == "rows" || !matches!(prefs::text(p, "heroSource").as_str(), "" | "first" | "all") {
+                    plain("Featured from", "Which rows feed the carousel · Chosen rows are picked on your phone or computer".to_string(), "Chosen rows", Kind::Info)
+                } else {
+                    choice("Featured from", "Which rows feed the carousel", "heroSource", &[("first", "First row"), ("all", "All rows")], 0)
+                },
+            ],
+            4 => {
+                let style = sv.sub_style.lock().map(|d| Style::from(&d)).unwrap_or_default();
+                let looks = [("Size", subs::SIZES[style.size].1), ("Colour", subs::COLORS[style.color].1), ("Background", subs::BGS[style.bg].1), ("Edge", subs::EDGES[style.edge].1), ("Position", subs::POSITIONS[style.pos].1), ("Bold", if style.bold { "On" } else { "Off" })];
+                let mut rows = vec![
+                    choice("Subtitles when a video starts", "Off, only when there are some in your language, or always.", "subStart", &[("off", "Off"), ("pref", "In your language"), ("always", "Always")], 0),
+                    lang("Subtitle language", "Listed first, and the one that comes on by itself.", "subLang"),
+                    lang("Second subtitle language", "Used when the first has none.", "subLang2"),
+                    lang("Sound language", "Chosen when a stream has several sound tracks.", "audioLang"),
+                ];
+                rows.extend(looks.iter().enumerate().map(|(i, (name, value))| plain(*name, "Subtitles on this TV.".to_string(), value, Kind::Look(i))));
+                rows
+            }
+            5 => vec![plain("Your add-ons", format!("{} in use. Add, remove, switch off or reorder them.", sv.addons.len()), "Open", Kind::Addons)],
+            _ => vec![
+                plain("Support Nebula", "Every feature stays free for everyone. Supporting keeps the sync server and the site running.".to_string(), "Open", Kind::Support),
+                plain("Nebula Beta", "The native Nebula for this TV: drawn by its graphics chip, without a browser.".to_string(), concat!("Version ", env!("CARGO_PKG_VERSION")), Kind::Info),
+                plain("Graphics", crate::gl::string(crate::gl::RENDERER), "", Kind::Info),
+                plain("Screen", format!("Drawn at {} by {}.", sv.w as i32, sv.h as i32), "", Kind::Info),
+            ],
+        }
+    }
+
+    fn act(&mut self, sv: &Services) -> Nav {
+        let rows = self.rows(sv);
+        let Some(row) = self.row.and_then(|i| rows.get(i)) else { return Nav::Stay };
+        match &row.kind {
+            Kind::Choice(key, list, default) => {
+                let now = prefs::text(&sv.prefs, key);
+                let at = list.iter().position(|(v, _)| *v == now).unwrap_or(*default);
+                prefs::set(&sv.agent, &sv.prefs, key, json!(list[(at + 1) % list.len()].0));
+            }
+            Kind::Toggle(key, default) | Kind::Shown(key, default) => {
+                let on = prefs::get(&sv.prefs, key).as_bool().unwrap_or(*default);
+                prefs::set(&sv.agent, &sv.prefs, key, Value::Bool(!on));
+            }
+            Kind::Lang(key) => {
+                let code = prefs::text(&sv.prefs, key);
+                self.choosing = Some((key, prefs::LANGS.iter().position(|(_, c)| *c == code).unwrap_or(0)));
+            }
+            Kind::Look(i) => {
+                let mut style = sv.sub_style.lock().map(|d| Style::from(&d)).unwrap_or_default();
+                match i {
+                    0 => style.size = (style.size + 1) % subs::SIZES.len(),
+                    1 => style.color = (style.color + 1) % subs::COLORS.len(),
+                    2 => style.bg = (style.bg + 1) % subs::BGS.len(),
+                    3 => style.edge = (style.edge + 1) % subs::EDGES.len(),
+                    4 => style.pos = (style.pos + 1) % subs::POSITIONS.len(),
+                    _ => style.bold = !style.bold,
+                }
+                subs::save_style(&sv.sub_style, &style);
+            }
+            Kind::SignIn => return Nav::Push(Box::new(SignIn::new(sv))),
+            Kind::SignOut if sv.now < self.armed_until => {
+                account::forget();
+                return Nav::Reload;
+            }
+            Kind::SignOut => self.armed_until = sv.now + 4.0,
+            Kind::Switch => return Nav::Push(Box::new(Who::new(sv))),
+            Kind::AskWho => account::set_device("who_ask", if account::device("who_ask") == "0" { "1" } else { "0" }),
+            Kind::Buffer => account::set_device("buffer", if account::device("buffer") == "off" { "auto" } else { "off" }),
+            Kind::Addons => return Nav::Push(Box::new(Addons::new(sv))),
+            Kind::Support => return Nav::Push(Box::new(crate::support::Support::new(sv))),
+            Kind::Manage => return Nav::Push(Box::new(crate::profiles::Profiles::new(sv))),
+            Kind::Party => return Nav::Push(Box::new(crate::party::join::Join::new(sv))),
+            Kind::Track(svc) => return Nav::Push(Box::new(crate::track::connect::Connect::new(svc, sv))),
+            Kind::Info => {}
+        }
+        Nav::Stay
+    }
+}
+
+impl Screen for Settings {
+    fn key(&mut self, b: Button, sv: &Services) -> Nav {
+        self.held = false;
+        if let Some((key, at)) = self.choosing {
+            // Three columns of languages.
+            let (n, per) = (prefs::LANGS.len(), prefs::LANGS.len().div_ceil(3));
+            match b {
+                Button::Back | Button::Exit => self.choosing = None,
+                Button::Up if at % per > 0 => self.choosing = Some((key, at - 1)),
+                Button::Down if at % per + 1 < per && at + 1 < n => self.choosing = Some((key, at + 1)),
+                Button::Left if at >= per => self.choosing = Some((key, at - per)),
+                Button::Right if at + per < n => self.choosing = Some((key, at + per)),
+                Button::Ok => {
+                    prefs::set(&sv.agent, &sv.prefs, key, json!(prefs::LANGS[at].1));
+                    self.choosing = None;
+                }
+                _ => {}
+            }
+            return Nav::Stay;
+        }
+        let count = self.rows(sv).len();
+        match (self.row, b) {
+            (None, Button::Back | Button::Exit | Button::Left) => return Nav::Pop,
+            (None, Button::Up) if self.group > 0 => self.group -= 1,
+            (None, Button::Down) if self.group + 1 < GROUPS.len() => self.group += 1,
+            (None, Button::Right | Button::Ok) if count > 0 => self.row = Some(0),
+            (Some(_), Button::Back | Button::Exit | Button::Left) => self.row = None,
+            (Some(i), Button::Up) if i > 0 => self.row = Some(i - 1),
+            (Some(i), Button::Down) if i + 1 < count => self.row = Some(i + 1),
+            (Some(_), Button::Ok | Button::Right) => return self.act(sv),
+            _ => {}
+        }
+        Nav::Stay
+    }
+
+    fn update(&mut self, dt: f32, sv: &Services) -> bool {
+        // A long group scrolls to keep the focused row in sight.
+        let target = if self.held { self.scroll } else { self.row.map_or(0.0, |i| ((i as f32 - 5.0) * PITCH).max(0.0)) };
+        ease(&mut self.scroll, target, 13.0, dt) | (sv.now < self.armed_until)
+    }
+
+    fn pump(&mut self, _r: &mut Renderer, _t: &mut Text, sv: &Services) -> bool {
+        if sv.now - self.looked < 1.0 {
+            return false;
+        }
+        self.looked = sv.now;
+        let now = account::load_creds().map(|c| c.name);
+        let changed = now != self.account;
+        self.account = now;
+        changed
+    }
+
+    fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
+        let s = sv.s;
+        let (name, lead) = GROUPS[self.group];
+        theme::header(r, t, s, "Settings", name);
+        t.draw(r, REGULAR, px(theme::SMALL, s), PANE_X * s, 200.0 * s, lead, INK3);
+        // The groups: words; the one shown has an accent bar, the focused one is a white slab.
+        for (i, (name, _)) in GROUPS.iter().enumerate() {
+            let (y, here) = (ROWS_Y + i as f32 * 70.0, i == self.group);
+            let focused = here && self.row.is_none();
+            if focused {
+                r.rrect((theme::LEFT - 18.0) * s, y * s, 420.0 * s, 60.0 * s, theme::R * s, WHITE);
+            } else if here {
+                r.rrect((theme::LEFT - 18.0) * s, (y + 14.0) * s, 4.0 * s, 32.0 * s, 2.0 * s, theme::accent());
+            }
+            crate::point::spot((theme::LEFT - 18.0) * s, y * s, 420.0 * s, 60.0 * s, crate::point::id(GROUP, i as u64));
+            t.draw(r, MEDIUM, px(theme::BODY, s), theme::LEFT * s, (y + 39.0) * s, name, if focused { BLACK } else if here { INK } else { INK3 });
+        }
+        let rows = self.rows(sv);
+        r.clip(Some([PANE_X * s - 8.0, (ROWS_Y - 8.0) * s, PANE_W * s + 16.0, (1040.0 - ROWS_Y + 8.0) * s]));
+        for (i, row) in rows.iter().enumerate() {
+            let y = ROWS_Y + i as f32 * PITCH - self.scroll;
+            if !(120.0..1080.0).contains(&y) {
+                continue;
+            }
+            let here = self.row == Some(i);
+            let (ink, ink2) = theme::row(r, s, PANE_X, y, PANE_W, 92.0, here);
+            // Only the part inside the pane's window can be pointed at.
+            let (top, bottom) = (y.max(ROWS_Y - 8.0), (y + 92.0).min(1040.0));
+            crate::point::spot(PANE_X * s, top * s, PANE_W * s, (bottom - top) * s, crate::point::id(ROW, i as u64));
+            t.draw(r, MEDIUM, px(theme::BODY, s), (PANE_X + 28.0) * s, (y + 40.0) * s, row.name, ink);
+            let sub = t.ellipsis(REGULAR, px(theme::SMALL, s), &row.sub, 760.0 * s, false);
+            t.draw(r, REGULAR, px(theme::SMALL, s), (PANE_X + 28.0) * s, (y + 72.0) * s, &sub, ink2);
+            if !row.value.is_empty() {
+                let value = t.ellipsis(MEDIUM, px(theme::BODY, s), &row.value, 330.0 * s, false);
+                let w = t.width(MEDIUM, px(theme::BODY, s), &value) / s;
+                let info = matches!(row.kind, Kind::Info);
+                t.draw(r, MEDIUM, px(theme::BODY, s), (PANE_X + PANE_W - 28.0 - w) * s, (y + 56.0) * s, &value, if here { BLACK } else if info { INK3 } else { INK2 });
+            }
+        }
+        r.clip(None);
+
+        let Some((key, at)) = self.choosing else { return };
+        r.fill(0.0, 0.0, 1920.0 * s, 1080.0 * s, [0, 0, 0, 252]);
+        crate::point::cover_all(1920.0 * s, 1080.0 * s);
+        let title = match key {
+            "subLang" => "Subtitle language",
+            "subLang2" => "Second subtitle language",
+            _ => "Sound language",
+        };
+        theme::header(r, t, s, name, title);
+        let per = prefs::LANGS.len().div_ceil(3);
+        let current = prefs::text(&sv.prefs, key);
+        for (i, (name, code)) in prefs::LANGS.iter().enumerate() {
+            let (x, y) = (theme::LEFT - 18.0 + (i / per) as f32 * 560.0, 196.0 + (i % per) as f32 * 50.0);
+            let (lit, on) = (i == at, *code == current);
+            if lit {
+                r.rrect(x * s, y * s, 520.0 * s, 46.0 * s, theme::R * s, WHITE);
+            }
+            crate::point::spot(x * s, y * s, 520.0 * s, 46.0 * s, crate::point::id(LANG, i as u64));
+            t.draw(r, MEDIUM, px(theme::SMALL, s), (x + 40.0) * s, (y + 31.0) * s, name, if lit { BLACK } else if on { INK } else { INK2 });
+            if on {
+                theme::chosen_dot_on(r, s, x + 20.0, y + 23.0, lit);
+            }
+        }
+    }
+
+    fn hover(&mut self, id: u64, sv: &Services) -> bool {
+        let i = crate::point::n(id) as usize;
+        let before = (self.group, self.row, self.choosing);
+        match (crate::point::zone(id), self.choosing) {
+            (LANG, Some((key, _))) if i < prefs::LANGS.len() => self.choosing = Some((key, i)),
+            (GROUP, None) if i < GROUPS.len() => (self.group, self.row) = (i, None),
+            (ROW, None) if i < self.rows(sv).len() => (self.row, self.held) = (Some(i), true),
+            _ => {}
+        }
+        before != (self.group, self.row, self.choosing)
+    }
+
+    /// A click on a group only shows it (OK there would also step into its rows).
+    fn click(&mut self, id: Option<u64>, sv: &Services) -> Nav {
+        let Some(id) = id else { return Nav::Stay };
+        self.hover(id, sv);
+        if crate::point::zone(id) == GROUP {
+            return Nav::Stay;
+        }
+        let held = self.held;
+        let nav = self.key(Button::Ok, sv);
+        self.held = held;
+        nav
+    }
+}
+
+/// The pointer spots: the groups, the rows of the chosen group, the languages while one is chosen.
+const GROUP: u64 = 1;
+const ROW: u64 = 2;
+const LANG: u64 = 3;

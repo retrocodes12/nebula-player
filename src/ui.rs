@@ -1,0 +1,198 @@
+//! What every screen shares: the 1080p measure, the palette, easing, and the
+//! shell that stacks screens (Home at the bottom, then whatever was opened).
+use crate::addon::Addon;
+use crate::images::Loader;
+use crate::render::{Color, Renderer};
+pub use crate::sdl::Button;
+use crate::text::Text;
+use std::sync::Arc;
+
+/// Where content starts, right of the rail (1080p units, like every measure here).
+pub const CONTENT_X: f32 = 136.0;
+pub const INK_DIM: Color = [255, 255, 255, 184];
+pub const INK_FAINT: Color = [255, 255, 255, 115];
+pub const PLATE: Color = [22, 22, 26, 255];
+
+/// What a screen may use: the network, the picture workers, the add-ons, the clock.
+pub struct Services {
+    pub agent: ureq::Agent,
+    pub loader: Loader,
+    pub addons: Vec<Arc<Addon>>,
+    /// The account's record of where the viewer stopped in each title.
+    pub progress: crate::progress::Shared,
+    /// The account's My List.
+    pub library: crate::progress::Shared,
+    /// This profile's settings.
+    pub prefs: crate::prefs::Shared,
+    /// How subtitles look (the account's `sub_style`, then this device's changes).
+    pub sub_style: crate::progress::Shared,
+    /// The download-ahead engine (None when it could not start: streams then play directly).
+    pub engine: Option<Arc<crate::ahead::Engine>>,
+    /// The account's profiles, once its documents have arrived.
+    pub profiles: Arc<std::sync::Mutex<Vec<crate::who::Profile>>>,
+    /// The watch party this TV is in, if any (it outlives a player: the next episode keeps it).
+    pub party: Arc<std::sync::Mutex<Option<crate::party::Party>>>,
+    /// Screen pixels per 1080p unit.
+    pub s: f32,
+    pub w: f32,
+    pub h: f32,
+    pub now: f32,
+    pub frame: u64,
+}
+
+pub enum Nav {
+    Stay,
+    Push(Box<dyn Screen>),
+    /// Close this screen and open another in its place.
+    Replace(Box<dyn Screen>),
+    /// Close this screen and go back to the one under it.
+    Pop,
+    /// Close this screen; the account changed, so load Home again from it.
+    Reload,
+    Quit,
+}
+
+pub trait Screen {
+    fn key(&mut self, b: Button, sv: &Services) -> Nav;
+    /// Moves animations on. True while something is still moving.
+    fn update(&mut self, dt: f32, sv: &Services) -> bool;
+    /// Takes in what arrived (answers, pictures). True when the screen changed.
+    fn pump(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) -> bool;
+    fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services);
+    /// Asked once a frame: lets a screen close itself when its work is done.
+    fn wants(&mut self, _sv: &Services) -> Nav {
+        Nav::Stay
+    }
+    /// Gives its textures back before the screen is dropped.
+    fn close(&mut self, _r: &mut Renderer) {}
+    /// The window is cleared see-through under this screen (a video plays beneath it).
+    fn see_through(&self) -> bool {
+        false
+    }
+    /// The remote's pointer came to rest on spot `id` (see `point`): it takes the
+    /// focus, without the page scrolling under it. True when the screen changed.
+    fn hover(&mut self, _id: u64, _sv: &Services) -> bool {
+        false
+    }
+    /// A click on spot `id`, or on nothing. On a spot it does what OK does there.
+    fn click(&mut self, id: Option<u64>, sv: &Services) -> Nav {
+        match id {
+            Some(id) => {
+                self.hover(id, sv);
+                self.key(Button::Ok, sv)
+            }
+            None => Nav::Stay,
+        }
+    }
+    /// The pointer moved, wherever it is (the player wakes its controls). True when the screen changed.
+    fn pointed(&mut self, _sv: &Services) -> bool {
+        false
+    }
+}
+
+#[repr(C)]
+struct Tm {
+    sec: i32,
+    min: i32,
+    hour: i32,
+    mday: i32,
+    mon: i32,
+    year: i32,
+    wday: i32,
+    yday: i32,
+    isdst: i32,
+    gmtoff: std::ffi::c_long,
+    zone: *const std::ffi::c_char,
+}
+
+extern "C" {
+    fn time(out: *mut std::ffi::c_long) -> std::ffi::c_long;
+    fn localtime_r(t: *const std::ffi::c_long, out: *mut Tm) -> *mut Tm;
+}
+
+/// The time of day `ahead` seconds from now, as the web player writes it: "11:14 am".
+pub fn wall_clock(ahead: i64) -> String {
+    let (hour, min) = unsafe {
+        let now = time(std::ptr::null_mut()) + ahead as std::ffi::c_long;
+        let mut tm: Tm = std::mem::zeroed();
+        localtime_r(&now, &mut tm);
+        (tm.hour, tm.min)
+    };
+    twelve_hour(hour, min)
+}
+
+/// The time of day of a moment (ms since 1970), here.
+pub fn clock_at(ms: f64) -> String {
+    let (hour, min) = unsafe {
+        let at = (ms / 1000.0) as std::ffi::c_long;
+        let mut tm: Tm = std::mem::zeroed();
+        localtime_r(&at, &mut tm);
+        (tm.hour, tm.min)
+    };
+    twelve_hour(hour, min)
+}
+
+pub fn twelve_hour(hour: i32, min: i32) -> String {
+    format!("{}:{:02} {}", if hour % 12 == 0 { 12 } else { hour % 12 }, min, if hour < 12 { "am" } else { "pm" })
+}
+
+pub fn px(base: f32, s: f32) -> u16 {
+    (base * s).round().max(6.0) as u16
+}
+
+/// Moves `value` towards `target`, the same at any frame rate. True while it is still on its way.
+pub fn ease(value: &mut f32, target: f32, rate: f32, dt: f32) -> bool {
+    ease_within(value, target, rate, dt, 0.2)
+}
+
+/// `ease` for values between 0 and 1.
+pub fn ease_unit(value: &mut f32, target: f32, rate: f32, dt: f32) -> bool {
+    ease_within(value, target, rate, dt, 0.004)
+}
+
+fn ease_within(value: &mut f32, target: f32, rate: f32, dt: f32, near: f32) -> bool {
+    let d = target - *value;
+    if d.abs() < near {
+        *value = target;
+        return false;
+    }
+    *value += d * (1.0 - (-rate * dt).exp());
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn twelve_hour_clock() {
+        assert_eq!(twelve_hour(0, 5), "12:05 am");
+        assert_eq!(twelve_hour(11, 14), "11:14 am");
+        assert_eq!(twelve_hour(12, 0), "12:00 pm");
+        assert_eq!(twelve_hour(23, 59), "11:59 pm");
+    }
+
+    #[test]
+    fn ease_arrives_and_stops() {
+        let mut v = 0.0;
+        let mut steps = 0;
+        while ease(&mut v, 100.0, 12.0, 1.0 / 60.0) {
+            steps += 1;
+            assert!(steps < 600);
+        }
+        assert_eq!(v, 100.0);
+        assert!(steps > 10);
+    }
+
+    #[test]
+    fn ease_is_the_same_at_any_frame_rate() {
+        let (mut a, mut b) = (0.0, 0.0);
+        for _ in 0..30 {
+            ease(&mut a, 100.0, 12.0, 1.0 / 30.0);
+        }
+        for _ in 0..60 {
+            ease(&mut b, 100.0, 12.0, 1.0 / 60.0);
+        }
+        assert!((a - b).abs() < 0.01, "{a} vs {b}");
+    }
+}

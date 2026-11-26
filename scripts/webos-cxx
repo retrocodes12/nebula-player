@@ -1,0 +1,4 @@
+#!/bin/sh
+# The webOS cross g++, run inside the build container (see webos-cc).
+SDK="${WEBOS_SDK:-$HOME/.local/opt/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot}"
+exec docker exec -i -w "$PWD" webos-cc "$SDK/bin/arm-webos-linux-gnueabi-g++" "$@"

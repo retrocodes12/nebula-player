@@ -1,0 +1,348 @@
+//! The streams for one title: the title on the left over its backdrop, and on
+//! the right a glass panel with the add-ons as filter chips over the stream
+//! cards. Every add-on that offers streams is asked at once and its rows appear
+//! as it answers. OK plays a row.
+mod launch;
+mod link;
+mod look;
+
+use crate::addon::{self, Stream, StreamReply};
+use crate::pics::Pics;
+use crate::play::{one_line, Play, Series};
+use crate::player::PlayerScreen;
+use crate::progress::Watch;
+use crate::release;
+use crate::render::Renderer;
+use crate::text::Text;
+use crate::ui::{ease, Button, Nav, Screen, Services};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+
+const BACKDROP: u64 = 1;
+/// The list on the right: its left edge, width, the tabs' line and where the rows start and stop.
+const LIST_X: f32 = 760.0;
+const LIST_W: f32 = 1064.0;
+const TABS_Y: f32 = 80.0;
+const LIST_Y: f32 = 196.0;
+const LIST_END: f32 = 1040.0;
+/// A row, and the gap under it.
+const ROW_H: f32 = 92.0;
+const PITCH: f32 = ROW_H + 8.0;
+
+struct Row {
+    stream: Stream,
+    addon: String,
+    /// "4K", "1080p"…, for the player's line and the row's first column.
+    res: &'static str,
+    /// Its only sound is DTS, which this TV plays in silence.
+    silent: bool,
+    /// What the release is ("BDRemux HEVC"), else the add-on's own name for the row.
+    head: String,
+    /// The facts line: its marks, its seeds, the add-on's own words.
+    facts: String,
+    size: String,
+    /// The release's full name, for the focused row's details on the left.
+    full: String,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Focus {
+    /// A chip: 0 = ask again, 1 = All, 2.. = an add-on.
+    Chip(usize),
+    /// A card, by its place among the shown ones.
+    Card(usize),
+}
+
+pub struct Streams {
+    line: String,
+    episode: String,
+    /// The show around an episode, so the player can go on to the next one.
+    series: Option<Arc<Series>>,
+    /// The release chosen for this title last time, and whether the viewer has pressed anything yet.
+    last: Option<crate::play::Sig>,
+    touched: bool,
+    watch: Watch,
+    rx: Receiver<StreamReply>,
+    /// Add-ons still to answer.
+    waiting: usize,
+    done: bool,
+    rows: Vec<Row>,
+    /// The add-ons that sent streams, in the order they answered: the chips.
+    addons: Vec<String>,
+    /// Show only this add-on's rows.
+    only: Option<String>,
+    focus: Focus,
+    scroll: f32,
+    target: f32,
+    chip_scroll: f32,
+    /// A row's reason for not playing, shown until this time.
+    notice: (String, f32),
+    title: Vec<String>,
+    pics: Pics,
+    /// When the page opened, and whether the player's own pick was made (it is made once: not on the way back).
+    opened: Option<f32>,
+    picked: bool,
+    /// The add-ons asked, each with how many streams it gave once it answered (the launch card's chips).
+    asked: Vec<(String, Option<usize>)>,
+    /// When every add-on had answered; the row the pick chose and when (the card says it for a moment).
+    done_at: Option<f32>,
+    chosen: Option<(usize, f32)>,
+    /// The rows in the order the settings ask for, as places in `rows`.
+    order: Vec<usize>,
+    /// A row that opens a web page, shown as a code to scan.
+    link: Option<link::Link>,
+}
+
+/// A line of an add-on's text without the little pictures add-ons decorate it
+/// with (no font here draws them): they are dropped instead of leaving holes.
+pub fn plain(s: &str) -> String {
+    let picture = |c: char| matches!(c as u32, 0x2190..=0x2BFF | 0x1F000..=0x1FAFF | 0xFE00..=0xFE0F | 0x20D0..=0x20FF | 0xE0000..=0xE007F);
+    one_line(&s.chars().map(|c| if picture(c) { ' ' } else { c }).collect::<String>())
+}
+
+impl Streams {
+    /// `line` goes under the title (genres and year, or the episode); `episode` names the episode for the player.
+    pub fn new(watch: Watch, line: &str, episode: &str, series: Option<Arc<Series>>, sv: &Services) -> Streams {
+        let (tx, rx) = channel();
+        let waiting = addon::fetch_streams(sv.agent.clone(), &sv.addons, &watch.kind, &watch.id, tx);
+        let asked = sv.addons.iter().filter(|a| a.offers("stream", &watch.kind, &watch.id)).map(|a| (a.name.clone(), None)).collect();
+        let mut pics = Pics::new(&sv.loader);
+        pics.want(BACKDROP, &watch.back, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
+        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, target: 0.0, chip_scroll: 0.0, notice: (String::new(), 0.0), title: Vec::new(), pics, opened: None, picked: false, asked, done_at: None, chosen: None, order: Vec::new(), link: None }
+    }
+
+    /// The rows the chosen chip lets through, with their place in the whole list.
+    fn shown(&self) -> Vec<usize> {
+        self.order.iter().copied().filter(|i| self.only.as_ref().map_or(true, |a| &self.rows[*i].addon == a)).collect()
+    }
+
+    /// Where a shown card starts, from the top of the list.
+    fn top_of(&self, shown: &[usize], at: usize) -> f32 {
+        let _ = shown;
+        at as f32 * PITCH
+    }
+
+    fn follow(&mut self) {
+        if let Focus::Card(at) = self.focus {
+            let shown = self.shown();
+            // The focused row stays within the list, three rows from its top once the list has scrolled.
+            self.target = if at < shown.len() { (self.top_of(&shown, at) - 3.0 * PITCH).max(0.0) } else { 0.0 };
+        }
+    }
+
+    fn ask_again(&mut self, sv: &Services) {
+        let (tx, rx) = channel();
+        self.waiting = addon::fetch_streams(sv.agent.clone(), &sv.addons, &self.watch.kind, &self.watch.id, tx);
+        self.asked = sv.addons.iter().filter(|a| a.offers("stream", &self.watch.kind, &self.watch.id)).map(|a| (a.name.clone(), None)).collect();
+        (self.rx, self.done, self.only, self.focus, self.target) = (rx, self.waiting == 0, None, Focus::Card(0), 0.0);
+        self.rows.clear();
+        self.addons.clear();
+        self.order.clear();
+    }
+
+    /// Puts the rows in the order the settings ask for.
+    fn reorder(&mut self, sv: &Services) {
+        let keys: Vec<crate::pick::Key> = self.rows.iter().map(|r| crate::pick::Key { group: self.addons.iter().position(|a| *a == r.addon).unwrap_or(0), silent: r.silent, playable: !r.stream.url.is_empty(), res: r.res, size: release::parse(&r.stream.name, &r.stream.title).size }).collect();
+        self.order = crate::pick::order(&keys, crate::pick::floor(&sv.prefs), crate::pick::sort(&sv.prefs));
+    }
+
+    /// The row the player picks by itself: the release chosen last time ("same"), else the first that plays.
+    fn auto_row(&self, mode: &str) -> Option<usize> {
+        let playable = |i: &usize| !self.rows[*i].stream.url.is_empty();
+        // Never a row this TV plays in silence while another is there.
+        let sounding = |i: &usize| playable(i) && !self.rows[*i].silent;
+        let same = self.last.as_ref().filter(|_| mode == "same").and_then(|sig| self.order.iter().copied().filter(playable).find(|i| self.rows[*i].addon == sig.addon && crate::play::matches(&self.rows[*i].stream, sig)));
+        same.or_else(|| self.order.iter().copied().find(sounding)).or_else(|| self.order.iter().copied().find(playable))
+    }
+
+    fn play_row(&self, i: usize, sv: &Services) -> Nav {
+        let row = &self.rows[i];
+        let play = Play::new(self.watch.clone(), &self.episode, &row.stream, &row.addon, row.res, self.series.clone());
+        crate::play::remember(&self.watch.kind, &self.watch.id, &play.sig);
+        Nav::Push(Box::new(PlayerScreen::new(play, sv)))
+    }
+}
+
+impl Screen for Streams {
+    fn key(&mut self, b: Button, sv: &Services) -> Nav {
+        // The launch card is up: a press means the viewer chooses (Back still leaves).
+        if self.launching(sv) && !matches!(b, Button::Back | Button::Exit) {
+            self.touched = true;
+            return Nav::Stay;
+        }
+        self.touched = true;
+        if self.link.is_some() {
+            self.link_key(b, sv);
+            return Nav::Stay;
+        }
+        let shown = self.shown();
+        match (self.focus, b) {
+            (_, Button::Back | Button::Exit) => return Nav::Pop,
+            (Focus::Card(at), Button::Down) if at + 1 < shown.len() => self.focus = Focus::Card(at + 1),
+            (Focus::Card(at), Button::Up) if at > 0 => self.focus = Focus::Card(at - 1),
+            // Up from the first card goes to the chips, onto the one in force.
+            (Focus::Card(_), Button::Up) => self.focus = Focus::Chip(self.only.as_ref().and_then(|a| self.addons.iter().position(|x| x == a)).map_or(1, |i| i + 2)),
+            (Focus::Card(at), Button::Ok) => {
+                if let Some(row) = shown.get(at).map(|i| &self.rows[*i]) {
+                    if !row.stream.link.is_empty() {
+                        self.link = link::Link::new(&plain(&row.stream.name), &row.stream.link);
+                    } else if row.stream.url.is_empty() {
+                        self.notice = (row.stream.note.to_string(), sv.now + 4.0);
+                    } else {
+                        self.picked = true;
+                        return self.play_row(shown[at], sv);
+                    }
+                }
+            }
+            (Focus::Chip(c), Button::Left) if c > 0 => self.focus = Focus::Chip(c - 1),
+            (Focus::Chip(c), Button::Right) if c + 1 < self.addons.len() + 2 => self.focus = Focus::Chip(c + 1),
+            (Focus::Chip(_), Button::Down) if !shown.is_empty() => self.focus = Focus::Card(0),
+            (Focus::Chip(0), Button::Ok) => self.ask_again(sv),
+            (Focus::Chip(c), Button::Ok) => {
+                self.only = if c == 1 { None } else { self.addons.get(c - 2).cloned() };
+                self.scroll = 0.0;
+            }
+            _ => {}
+        }
+        self.follow();
+        Nav::Stay
+    }
+
+    fn wants(&mut self, sv: &Services) -> Nav {
+        // Settings › Streams › Play by itself: after a short wait, or once every add-on has answered. Any press
+        // before then means the viewer is choosing; it is never made again on the way back to this list.
+        let mode = crate::pick::auto(&sv.prefs);
+        let opened = *self.opened.get_or_insert(sv.now);
+        // The card has said what it chose: now it plays (unless the viewer took over meanwhile).
+        if let Some((i, at)) = self.chosen {
+            if self.touched || sv.now - at < launch::SAY_CHOSEN {
+                self.chosen = self.chosen.filter(|_| !self.touched);
+                return Nav::Stay;
+            }
+            self.chosen = None;
+            crate::log("streams: playing the best stream by itself");
+            return self.play_row(i, sv);
+        }
+        let all_in = self.done && self.done_at.is_none_or(|d| sv.now - d >= launch::AFTER_ALL);
+        if mode.is_empty() || self.picked || self.touched || !(all_in || sv.now - opened >= crate::pick::wait(&sv.prefs)) {
+            return Nav::Stay;
+        }
+        self.picked = true;
+        self.chosen = self.auto_row(mode).map(|i| (i, sv.now));
+        Nav::Stay
+    }
+
+    fn update(&mut self, dt: f32, sv: &Services) -> bool {
+        // While add-ons are still answering their chips spin.
+        ease(&mut self.scroll, self.target, 13.0, dt) | (sv.now < self.notice.1) | self.pics.busy(sv.now) | !self.done | (!self.picked && !self.touched && !crate::pick::auto(&sv.prefs).is_empty()) | self.chosen.is_some()
+    }
+
+    fn pump(&mut self, r: &mut Renderer, _t: &mut Text, sv: &Services) -> bool {
+        let mut changed = self.pics.pump(r, sv.now, sv.frame);
+        while let Ok(reply) = self.rx.try_recv() {
+            changed = true;
+            match reply {
+                StreamReply::Done => (self.done, self.waiting, self.done_at) = (true, 0, self.done_at.or(Some(sv.now))),
+                StreamReply::From(addon, streams) => {
+                    self.waiting = self.waiting.saturating_sub(1);
+                    if let Some(a) = self.asked.iter_mut().find(|a| a.0 == addon && a.1.is_none()) {
+                        a.1 = Some(streams.len());
+                    }
+                    if streams.is_empty() {
+                        continue;
+                    }
+                    let focused = match self.focus {
+                        Focus::Card(at) => self.shown().get(at).map(|i| self.rows[*i].stream.url.clone()),
+                        Focus::Chip(_) => None,
+                    };
+                    self.addons.push(addon.clone());
+                    for stream in streams {
+                        let row = look::row_of(stream, &addon);
+                        self.rows.push(row);
+                    }
+                    // Rows that cannot play here go to the end; the rest keep the order they came in or the one chosen in Settings.
+                    self.reorder(sv);
+                    if let Some(url) = focused.filter(|u| !u.is_empty()) {
+                        let shown = self.shown();
+                        self.focus = Focus::Card(shown.iter().position(|i| self.rows[*i].stream.url == url).unwrap_or(0));
+                    }
+                    // Until the viewer moves, the focus goes to the release they chose last time.
+                    if let (false, Some(sig)) = (self.touched, &self.last) {
+                        let shown = self.shown();
+                        if let Some(at) = shown.iter().position(|i| self.rows[*i].addon == sig.addon && !self.rows[*i].stream.url.is_empty() && crate::play::matches(&self.rows[*i].stream, sig)) {
+                            self.focus = Focus::Card(at);
+                        }
+                    }
+                    self.follow();
+                }
+            }
+        }
+        changed
+    }
+
+    fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
+        self.paint(r, t, sv);
+        self.draw_link(r, t, sv.s);
+        self.paint_launch(r, t, sv);
+    }
+
+    fn pointed(&mut self, sv: &Services) -> bool {
+        // A move of the pointer over the launch card is the viewer taking over, as a press is.
+        if self.launching(sv) {
+            self.touched = true;
+            return true;
+        }
+        false
+    }
+
+    fn close(&mut self, r: &mut Renderer) {
+        self.pics.close(r);
+    }
+
+    fn hover(&mut self, id: u64, _sv: &Services) -> bool {
+        let n = crate::point::n(id) as usize;
+        let to = match crate::point::zone(id) {
+            _ if self.link.is_some() => return false,
+            CARD if n < self.shown().len() => Focus::Card(n),
+            CHIP if n < self.addons.len() + 2 => Focus::Chip(n),
+            _ => return false,
+        };
+        let changed = to != self.focus;
+        self.focus = to;
+        changed
+    }
+}
+
+/// The pointer spots: the rows, the tabs over them, Check again on a link's code.
+const CARD: u64 = 1;
+const CHIP: u64 = 2;
+pub(super) const RECHECK: u64 = 3;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn symbols_the_font_cannot_draw_leave_no_holes() {
+        assert_eq!(plain("👤 154 💾 53.75 GB ⚙️ TorrentGalaxy"), "154 53.75 GB TorrentGalaxy");
+        assert_eq!(plain("[TB⚡] Comet 4K"), "[TB ] Comet 4K");
+        assert_eq!(plain("Ein Film · größer"), "Ein Film · größer");
+        // Other scripts keep every mark they are written with.
+        assert_eq!(plain("ക്ഷേത്രം 🎬 1080p"), "ക്ഷേത്രം 1080p");
+    }
+
+    #[test]
+    fn a_row_says_what_the_release_is_once() {
+        let st = Stream { name: "Torrentio\n4k DV | HDR".into(), title: "The.Film.2008.UHD.BluRay.2160p.TrueHD.5.1.DV.HEVC.REMUX-GRP.mkv\n👤 154 💾 53.75 GB ⚙️ TorrentGalaxy".into(), url: "https://x".into(), ..Stream::default() };
+        let row = look::row_of(st, "Torrentio");
+        assert_eq!((row.res, row.head.as_str(), row.size.as_str()), ("4K", "BDRemux  HEVC", "53.75 GB"));
+        assert_eq!(row.facts, "DV \u{b7} HDR \u{b7} TRUEHD \u{b7} 154 SEEDS \u{b7} TORRENTGALAXY");
+        // A debrid add-on's own marker stays; its name and the bare bar go.
+        let cached = look::row_of(Stream { name: "[RD+] Torrentio\n4k".into(), title: "Film.2024.2160p.WEB-DL.DDP5.1.mkv\n💾 20 GB".into(), url: "https://x".into(), ..Stream::default() }, "Torrentio");
+        assert!(cached.facts.starts_with("[RD+]"), "{}", cached.facts);
+        assert_eq!(look::own_words("Comet | 4K", "Comet"), "4K");
+        assert_eq!(look::spaced("Film.2024.TrueHD.7.1.Atmos_DV.mkv"), "Film 2024 TrueHD 7.1 Atmos DV mkv");
+        let dead = look::row_of(Stream { name: "Fixture\nTorrent".into(), note: "A torrent: it needs a link service to play here", ..Stream::default() }, "F");
+        assert_eq!((dead.head.as_str(), dead.facts.as_str()), ("Fixture Torrent", "A TORRENT: IT NEEDS A LINK SERVICE TO PLAY HERE"));
+    }
+}

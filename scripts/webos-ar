@@ -1,0 +1,3 @@
+#!/bin/sh
+SDK="${WEBOS_SDK:-$HOME/.local/opt/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot}"
+exec docker exec -i -w "$PWD" webos-cc "$SDK/bin/arm-webos-linux-gnueabi-ar" "$@"
