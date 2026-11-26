@@ -357,7 +357,7 @@ impl Screen for PlayerScreen {
                     Event::Failed(_) if fell => {}
                     Event::Failed(why) => {
                         crate::log(&format!("media: the TV reported \"{why}\" at {}", clock(self.pos_ms)));
-                        (self.failed, self.failed_at) = (Some(why), (sv.now, self.pos_ms));
+                        self.rescue.tv_error = Some((why, sv.now));
                     }
                 }
             }
@@ -376,7 +376,7 @@ impl Screen for PlayerScreen {
         if fell {
             self.fall_back(sv);
         }
-        self.judge_end(sv);
+        self.judge(sv);
         if refit {
             self.apply_fit(sv);
         }

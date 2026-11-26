@@ -120,7 +120,19 @@ pub(super) struct Rescue {
     failed: Vec<String>,
     /// The last try went to another release.
     switched: bool,
+    /// An error the TV just reported (judged after the events, see `judge`), and one reported while this stream was
+    /// still loading, which counts only if it never starts.
+    pub tv_error: Option<(String, f32)>,
+    load_error: Option<(String, f32)>,
 }
+
+/// How long a stream that reported an error while loading has to start playing before the error counts.
+const LOAD_ERROR_WAIT: f32 = 8.0;
+
+// SOUND_WARNING: "Audio Codec Not Supported" is what the TV says about a file whose sound tracks include one it
+// cannot play while it plays another (an MKV with TrueHD or DTS beside Dolby): seen at 0:00 of a film that then
+// played 46 minutes. Never a drop by itself; a file that truly cannot play does not move, and the stall watch
+// catches that.
 
 impl PlayerScreen {
     /// "Reconnecting…" is on screen: not in the first 2.5 s after an error (the TV plays past some of them).
@@ -340,7 +352,32 @@ impl PlayerScreen {
     /// The TV says the stream ended. Near the end of a film (or of a stand-in clip) that is the end; anywhere else (a
     /// live stream, a film part-way, a length never known) a connection closed early, and the stream is picked up again
     /// like any other drop. Before, every one of these ended playback and went back to the stream list.
-    pub(super) fn judge_end(&mut self, sv: &Services) {
+    /// The TV's errors and its end of stream, after the frame's events: a warning is let go; an error while the
+    /// stream loads waits to see whether it starts; one while it plays is a drop (and the rescue's grace still lets the
+    /// TV play on by itself). Before, every error was a drop at once, and a reconnect that loaded with the TV's sound
+    /// warning counted as dropping again: the rescue went on trying and switched releases while each one played.
+    pub(super) fn judge(&mut self, sv: &Services) {
+        if let Some((why, at)) = self.rescue.tv_error.take() {
+            if why.contains("Audio Codec Not Supported") {
+                // Never a drop (see SOUND_WARNING).
+            } else if !self.started {
+                self.rescue.load_error = Some((why, at));
+            } else {
+                (self.failed, self.failed_at) = (Some(why), (sv.now, self.pos_ms));
+            }
+        }
+        if let Some((why, at)) = self.rescue.load_error.take() {
+            if !self.started && sv.now - at < LOAD_ERROR_WAIT {
+                self.rescue.load_error = Some((why, at));
+            } else if !self.started {
+                crate::log(&format!("media: the stream did not start after \"{why}\""));
+                (self.failed, self.failed_at) = (Some(why), (sv.now, self.pos_ms));
+            }
+        }
+        self.judge_end(sv);
+    }
+
+    fn judge_end(&mut self, sv: &Services) {
         let near_end = !self.live && self.dur_ms.is_some_and(|d| d > 0 && self.pos_ms >= d - END_SLACK_MS);
         if !self.ended || near_end || self.stand_in() {
             return;

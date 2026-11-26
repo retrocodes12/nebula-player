@@ -195,6 +195,8 @@ struct Fake {
     /// Its length: 14:47, or the seconds `NEBULA_FAKE_PLAYER` names.
     dur: i64,
     ended: bool,
+    /// With `NEBULA_FAKE_LOAD_ERROR=<words>` it reports that error while loading and starts a moment later, as a TV does.
+    wake: Option<std::time::Instant>,
     /// It failed as a dropped connection would (`NEBULA_FAKE_DROPS=s,s`: the seconds, one drop each, over all opens).
     dead: bool,
 }
@@ -249,7 +251,7 @@ impl Player {
     pub fn open(url: &str, screen: (i32, i32), start_ms: Option<i64>) -> Result<Player, String> {
         if std::env::var_os("NEBULA_FAKE_PLAYER").is_some() {
             unsafe extern "C" fn nothing(_: *const c_char) {}
-            return Ok(Player { kind: Kind::Fake(Fake { at: std::time::Instant::now(), pos: start_ms.unwrap_or(0), paused: false, told: false, dur: std::env::var("NEBULA_FAKE_PLAYER").ok().and_then(|v| v.parse::<i64>().ok()).filter(|s| *s > 1).map_or(887_000, |s| s * 1000), ended: false, dead: false }), url: url.to_string(), window_id: CString::default(), export_destroy: nothing, place: None });
+            return Ok(Player { kind: Kind::Fake(Fake { at: std::time::Instant::now(), pos: start_ms.unwrap_or(0), paused: false, told: false, dur: std::env::var("NEBULA_FAKE_PLAYER").ok().and_then(|v| v.parse::<i64>().ok()).filter(|s| *s > 1).map_or(887_000, |s| s * 1000), ended: false, wake: None, dead: false }), url: url.to_string(), window_id: CString::default(), export_destroy: nothing, place: None });
         }
         unsafe {
             // The video layer belongs to the window system: SDL's webOS build hands out its id.
@@ -350,7 +352,17 @@ impl Player {
             f.at = std::time::Instant::now();
             if !f.told {
                 f.told = true;
-                out.extend([Event::Loaded, Event::Duration(f.dur), Event::AudioTracks(vec!["EN · Dolby Digital Plus · 5.1".into(), "ML · AAC · stereo".into()]), Event::Video("3840\u{d7}2160 · 23.98 fps · Dolby Vision · 18.4 Mb/s".into()), Event::Container("MKV".into()), Event::Playing]);
+                let late = std::env::var("NEBULA_FAKE_LOAD_ERROR").ok();
+                out.extend(late.clone().map(Event::Failed));
+                out.extend([Event::Loaded, Event::Duration(f.dur), Event::AudioTracks(vec!["EN · Dolby Digital Plus · 5.1".into(), "ML · AAC · stereo".into()]), Event::Video("3840\u{d7}2160 · 23.98 fps · Dolby Vision · 18.4 Mb/s".into()), Event::Container("MKV".into())]);
+                match late {
+                    Some(_) => (f.paused, f.wake) = (true, Some(std::time::Instant::now() + std::time::Duration::from_millis(900))),
+                    None => out.push(Event::Playing),
+                }
+            }
+            if f.wake.is_some_and(|w| std::time::Instant::now() >= w) {
+                (f.paused, f.wake) = (false, None);
+                out.push(Event::Playing);
             }
             if !f.paused && !f.ended && !f.dead {
                 f.pos = (f.pos + step).min(f.dur);
@@ -362,7 +374,7 @@ impl Player {
                 out.push(if std::env::var("NEBULA_FAKE_DROP_AS").is_ok_and(|v| v == "end") { Event::Ended } else { Event::Failed("the connection dropped (stand-in)".into()) });
                 return out;
             }
-            if f.dead {
+            if f.dead || f.wake.is_some() {
                 return out;
             }
             out.push(Event::Time(f.pos));
