@@ -167,8 +167,6 @@ pub struct PlayerScreen {
     sleep_ix: usize,
     /// The picture size in force (a place in `FITS`).
     fit_ix: usize,
-    /// The layer was placed for Fill or Stretch (going back to Fit must place it again).
-    refitted: bool,
 }
 
 pub fn clock(ms: i64) -> String {
@@ -264,7 +262,6 @@ impl PlayerScreen {
             sleep_at: None,
             sleep_end: false,
             sleep_ix: 0,
-            refitted: false,
             fit_ix: FITS.iter().position(|(k, _)| *k == prefs::text(&sv.prefs, "fit")).unwrap_or(0),
         };
         me.rank(sv);
@@ -347,6 +344,7 @@ impl Screen for PlayerScreen {
                         }
                     }
                     Event::Playing => {
+                        refit |= !self.started;
                         (self.started, self.paused, self.buffering, self.pos_at) = (true, false, false, sv.now);
                         said = Some("start");
                     }

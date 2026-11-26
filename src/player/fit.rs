@@ -17,11 +17,12 @@ impl PlayerScreen {
     /// The picture size chosen in Settings, put on the TV's video layer (Fit needs nothing done).
     pub(super) fn apply_fit(&mut self, sv: &Services) {
         self.fit_ix = FITS.iter().position(|(k, _)| *k == prefs::text(&sv.prefs, "fit")).unwrap_or(0);
-        // Fit is the layer as it has always been placed: nothing is asked of the TV again.
-        if let (Ok(p), true) = (&self.player, self.fit_ix != 0 || self.refitted) {
+        // The place is told again every time, Fit too: the one told as the layer was made can come before the TV
+        // has joined its video path to it, and is then lost (seen: a stream playing, its clock running, in black,
+        // which played with a picture when opened again).
+        if let Ok(p) = &self.player {
             p.size_picture(FITS[self.fit_ix].0, video_size(&self.video));
         }
-        self.refitted = self.fit_ix != 0;
     }
 }
 
