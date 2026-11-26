@@ -18,7 +18,7 @@ pub(super) const AFTER_ALL: f32 = 0.7;
 impl Streams {
     /// The card is up: the pick is coming and the viewer has not taken over.
     pub(super) fn launching(&self, sv: &Services) -> bool {
-        !crate::pick::auto(&sv.prefs).is_empty() && !self.touched && (!self.picked || self.chosen.is_some()) && self.link.is_none()
+        !self.auto_mode(sv).is_empty() && !self.touched && (!self.picked || self.chosen.is_some()) && self.link.is_none()
     }
 
     /// What the card says now.

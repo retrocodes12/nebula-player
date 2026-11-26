@@ -71,6 +71,8 @@ pub enum Msg {
     SubStyle(String),
     /// The account's profiles: the two documents that list them.
     People(String, String),
+    /// Every add-on's manifest has been read (the catalogs may still be on their way).
+    AddonsIn,
     /// Every catalog has answered or failed.
     Done,
     Error(String),
@@ -348,6 +350,7 @@ pub fn load(agent: ureq::Agent, addons: Vec<String>, max_rows: usize, max_cards:
                 }));
             }
         }
+        let _ = tx.send(Msg::AddonsIn);
         for w in workers {
             let _ = w.join();
         }

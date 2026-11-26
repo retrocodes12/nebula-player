@@ -23,6 +23,8 @@ pub struct Opts {
     pub moves: u32,
     /// Play this address at once (a playback test).
     pub play: Option<String>,
+    /// A title the TV's home app (Shelf) sends to play: `{type, id, name, poster, background}`.
+    pub title: Option<Value>,
     /// Write nothing to the account (a test on someone's real account).
     pub readonly: bool,
     /// DASH streams are joined into one stream for the TV's own reader instead of fed frame by frame.
@@ -102,6 +104,7 @@ pub fn parse_args() -> Opts {
                 o.addons.extend(v["addon"].as_str().map(str::to_string));
                 o.report = v["report"].as_str().map(str::to_string).or(o.report);
                 o.play = v["play"].as_str().map(str::to_string).or(o.play);
+                o.title = Some(v["play"].clone()).filter(|p| p["id"].as_str().is_some_and(|i| !i.is_empty())).or(o.title);
                 o.rows = v["rows"].as_u64().map_or(o.rows, |n| n as usize);
                 o.cards = v["cards"].as_u64().map_or(o.cards, |n| n as usize);
                 o.moves = v["moves"].as_u64().map_or(o.moves, |n| n as u32);

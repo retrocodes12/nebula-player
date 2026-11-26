@@ -18,6 +18,8 @@ pub struct Services {
     pub agent: ureq::Agent,
     pub loader: Loader,
     pub addons: Vec<Arc<Addon>>,
+    /// Every add-on's manifest has been read: a list of streams can ask them all.
+    pub addons_in: bool,
     /// The account's record of where the viewer stopped in each title.
     pub progress: crate::progress::Shared,
     /// The account's My List.

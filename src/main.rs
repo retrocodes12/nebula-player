@@ -187,6 +187,7 @@ fn main() {
         agent: agent.clone(),
         loader,
         addons: Vec::new(),
+        addons_in: false,
         progress: Default::default(),
         library: Default::default(),
         prefs: std::sync::Arc::new(std::sync::Mutex::new(prefs::load())),
@@ -201,7 +202,7 @@ fn main() {
         frame: 0,
     };
     let mut app = App::new(sv, home);
-    app.hold = account::load_creds().is_some() && !opts.bench && opts.play.is_none() && account::device("who_ask") != "0";
+    app.hold = account::load_creds().is_some() && !opts.bench && opts.play.is_none() && opts.title.is_none() && account::device("who_ask") != "0";
     app.home.message = "Loading your add-ons…".into();
     // A television nobody has signed in on offers it once; Back passes.
     let fresh = opts.addons.is_empty() && account::load_creds().is_none() && !opts.bench && opts.script.is_empty() && opts.play.is_none();
@@ -214,6 +215,10 @@ fn main() {
     }
     if let Some(url) = &opts.play {
         app.push(Box::new(player::PlayerScreen::new(play::Play::bare("Playback test", url), &app.sv)));
+    }
+    // Shelf (the TV's home app) sends a title to play: its streams, the best one picked at once, Back to Shelf.
+    if let Some(t) = &opts.title {
+        app.push(Box::new(streams::Streams::from_shelf(t, &app.sv)));
     }
     let gl_info = json!({ "vendor": gl::string(gl::VENDOR), "renderer": gl::string(gl::RENDERER), "version": gl::string(gl::VERSION) });
     let (mut bench, mut bench_on, mut hud) = (Bench::new(opts.moves), opts.bench, opts.hud);
@@ -326,7 +331,7 @@ fn main() {
                     let list = who::profiles(&viewers, &people, &account::load_creds().map(|c| c.name).unwrap_or_default());
                     // More than one profile: the launch asks who is watching, once, unless the viewer said to remember.
                     log(&format!("account: {} profile(s)", list.len()));
-                    let ask = list.len() > 1 && !asked_who && !opts.bench && opts.play.is_none() && account::device("who_ask") != "0";
+                    let ask = list.len() > 1 && !asked_who && !opts.bench && opts.play.is_none() && opts.title.is_none() && account::device("who_ask") != "0";
                     if let Ok(mut held) = app.sv.profiles.lock() {
                         *held = list;
                     }
@@ -335,6 +340,7 @@ fn main() {
                     }
                     (asked_who, app.hold) = (true, false);
                 }
+                addon::Msg::AddonsIn => app.sv.addons_in = true,
                 addon::Msg::Done if app.home.row_count() == 0 => app.home.message = "Nothing to show. Check the connection.".into(),
                 addon::Msg::Done => {}
                 addon::Msg::Error(e) => {

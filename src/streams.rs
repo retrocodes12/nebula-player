@@ -89,6 +89,9 @@ pub struct Streams {
     /// When every add-on had answered; the row the pick chose and when (the card says it for a moment).
     done_at: Option<f32>,
     chosen: Option<(usize, f32)>,
+    /// Opened by Shelf: the best stream is picked even when Settings says not to, and Back goes back to Shelf.
+    shelf: bool,
+    played: bool,
     /// The rows in the order the settings ask for, as places in `rows`.
     order: Vec<usize>,
     /// A row that opens a web page, shown as a code to scan.
@@ -110,7 +113,7 @@ impl Streams {
         let asked = sv.addons.iter().filter(|a| a.offers("stream", &watch.kind, &watch.id)).map(|a| (a.name.clone(), None)).collect();
         let mut pics = Pics::new(&sv.loader);
         pics.want(BACKDROP, &watch.back, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
-        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, chip_scroll: 0.0, notice: (String::new(), 0.0), title: Vec::new(), pics, opened: None, picked: false, asked, done_at: None, chosen: None, order: Vec::new(), link: None }
+        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, chip_scroll: 0.0, notice: (String::new(), 0.0), title: Vec::new(), pics, opened: None, picked: false, asked, done_at: None, chosen: None, shelf: false, played: false, order: Vec::new(), link: None }
     }
 
     /// The rows the chosen chip lets through, with their place in the whole list.
@@ -157,7 +160,30 @@ impl Streams {
         same.or_else(|| self.order.iter().copied().find(sounding)).or_else(|| self.order.iter().copied().find(playable))
     }
 
-    fn play_row(&self, i: usize, sv: &Services) -> Nav {
+    /// How the pick is made by itself: Settings › Streams, or "same as last time" for a title Shelf sent.
+    pub(super) fn auto_mode(&self, sv: &Services) -> &'static str {
+        match crate::pick::auto(&sv.prefs) {
+            "" if self.shelf => "same",
+            mode => mode,
+        }
+    }
+
+    /// A title the TV's home app (Shelf) sends to play (`{type, id, name, poster, background}`).
+    pub fn from_shelf(t: &serde_json::Value, sv: &Services) -> Streams {
+        let text = |k: &str| t[k].as_str().unwrap_or("").to_string();
+        let kind = if t["type"].as_str() == Some("series") { "series" } else { "movie" };
+        let watch = Watch { kind: kind.into(), id: text("id"), name: text("name"), poster: text("poster"), back: text("background") };
+        // Opened as the app starts, before its add-ons are in: the streams are asked for once they are (see `pump`).
+        let mut s = Streams { shelf: true, ..Streams::new(watch, "", "", None, sv) };
+        if !sv.addons_in {
+            // The request made with no add-ons would answer "all done" at once: it is dropped, and made again later.
+            (s.rx, s.done) = (channel().1, false);
+        }
+        s
+    }
+
+    fn play_row(&mut self, i: usize, sv: &Services) -> Nav {
+        self.played = true;
         let row = &self.rows[i];
         let play = Play::new(self.watch.clone(), &self.episode, &row.stream, &row.addon, row.res, self.series.clone());
         crate::play::remember(&self.watch.kind, &self.watch.id, &play.sig);
@@ -179,7 +205,7 @@ impl Screen for Streams {
         }
         let shown = self.shown();
         match (self.focus, b) {
-            (_, Button::Back | Button::Exit) => return Nav::Pop,
+            (_, Button::Back | Button::Exit) => return if self.shelf { Nav::Quit } else { Nav::Pop },
             (Focus::Card(at), Button::Down) if at + 1 < shown.len() => self.focus = Focus::Card(at + 1),
             (Focus::Card(at), Button::Up) if at > 0 => self.focus = Focus::Card(at - 1),
             // Up from the first card goes to the chips, onto the one in force.
@@ -213,7 +239,11 @@ impl Screen for Streams {
     fn wants(&mut self, sv: &Services) -> Nav {
         // Settings › Streams › Play by itself: after a short wait, or once every add-on has answered. Any press
         // before then means the viewer is choosing; it is never made again on the way back to this list.
-        let mode = crate::pick::auto(&sv.prefs);
+        // Back from what Shelf sent to play: straight back to Shelf, past this list.
+        if self.shelf && self.played {
+            return Nav::Quit;
+        }
+        let mode = self.auto_mode(sv);
         let opened = *self.opened.get_or_insert(sv.now);
         // The card has said what it chose: now it plays (unless the viewer took over meanwhile).
         if let Some((i, at)) = self.chosen {
@@ -236,11 +266,14 @@ impl Screen for Streams {
 
     fn update(&mut self, dt: f32, sv: &Services) -> bool {
         // While add-ons are still answering their chips spin.
-        crate::ui::spring(&mut self.scroll, &mut self.glide, self.target, crate::ui::GLIDE, dt) | (sv.now < self.notice.1) | self.pics.busy(sv.now) | !self.done | (!self.picked && !self.touched && !crate::pick::auto(&sv.prefs).is_empty()) | self.chosen.is_some()
+        crate::ui::spring(&mut self.scroll, &mut self.glide, self.target, crate::ui::GLIDE, dt) | (sv.now < self.notice.1) | self.pics.busy(sv.now) | !self.done | (!self.picked && !self.touched && !self.auto_mode(sv).is_empty()) | self.chosen.is_some()
     }
 
     fn pump(&mut self, r: &mut Renderer, _t: &mut Text, sv: &Services) -> bool {
         let mut changed = self.pics.pump(r, sv.now, sv.frame);
+        if self.shelf && !self.done && self.asked.is_empty() && sv.addons_in {
+            self.ask_again(sv);
+        }
         while let Ok(reply) = self.rx.try_recv() {
             changed = true;
             match reply {
@@ -289,8 +322,9 @@ impl Screen for Streams {
     }
 
     fn pointed(&mut self, sv: &Services) -> bool {
-        // A move of the pointer over the launch card is the viewer taking over, as a press is.
-        if self.launching(sv) {
+        // A move of the pointer over the launch card is the viewer taking over, as a press is; not in its first moments
+        // (the window's own first pointer report, or the pointer still showing from the app that opened this one).
+        if self.launching(sv) && self.opened.is_some_and(|at| sv.now - at > 1.5) {
             self.touched = true;
             return true;
         }
