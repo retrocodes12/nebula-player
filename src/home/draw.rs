@@ -6,6 +6,8 @@ use super::*;
 
 /// The page's own ground (Nuvio's charcoal, not black).
 const BG: crate::render::Color = [13, 13, 13, 255];
+/// How far over the hero's foot the rows still show (a lit card grows a little past its row).
+const ROW_EDGE: f32 = 24.0;
 
 impl Home {
     pub fn draw(&mut self, r: &mut Renderer, t: &mut Text) {
@@ -18,11 +20,12 @@ impl Home {
         let on_page = if self.rail.focus.is_some() || self.feat.button.is_some() { 0.0 } else { 1.0 };
         let (focus_id, prev_id, focus_t, prev_t) = (self.focus_id, self.prev_id, self.focus_t * on_page, self.prev_t * on_page);
         let mut top = HERO_H;
+        // Rows slide in and out under a line at the hero's foot (they went whole as they crossed it before: a jump).
+        r.clip(Some([0.0, (HERO_H - ROW_EDGE) * s, 1920.0 * s, (1080.0 - HERO_H + ROW_EDGE) * s]));
         for (ri, row) in self.rows.iter_mut().enumerate() {
             let (ry, pitch, wide) = (top + oy, row.pitch(), row.wide());
             top += row.height();
-            // Rows above the focused one leave the page as it moves up under the hero.
-            if ry > 1080.0 || ry + ROW_H < 0.0 || (ri < focus_row && ry < HERO_H - 24.0) {
+            if ry > 1080.0 || ry + ROW_H < HERO_H - ROW_EDGE {
                 continue;
             }
             // The row's name; where it comes from is said once, in Settings, not under every row.
@@ -56,6 +59,7 @@ impl Home {
                 draw(r, t, &mut row.cards[col], x, ry + CARDS_TOP, s, zoom, now, frame);
             }
         }
+        r.clip(None);
         if self.rows.is_empty() && !self.message.is_empty() {
             t.draw(r, REGULAR, px(22.0, s), CONTENT_X * s, 560.0 * s, &self.message, INK_DIM);
         }
@@ -69,6 +73,7 @@ impl Home {
         if oy + HERO_IMG_H <= 0.0 {
             return;
         }
+        let logo = self.hero_logo();
         let hero = &mut self.hero;
         let (iw, ix) = (HERO_IMG_H * 16.0 / 9.0, 1920.0 - HERO_IMG_H * 16.0 / 9.0);
         let fade = ((now - hero.tex_at) / 0.4).clamp(0.0, 1.0);
@@ -76,7 +81,7 @@ impl Home {
             r.delete_texture(hero.old);
             hero.old = 0;
         }
-        for (tex, a) in [(hero.old, 1.0), (hero.tex, fade)] {
+        for (tex, a) in [(hero.old, hero.old_alpha(now)), (hero.tex, fade)] {
             if tex != 0 {
                 r.image(tex, ix * s, oy * s, iw * s, HERO_IMG_H * s, 0.0, [0.0, 0.0, 1.0, 1.0], alpha(WHITE, a));
             }
@@ -88,19 +93,19 @@ impl Home {
         let ta = ((now - hero.text_at) / 0.22).clamp(0.0, 1.0);
         let feat = &self.feat;
         let on_feat = feat.button.is_some();
-        let logo = (feat.logo != 0 && feat.logo_for == feat.logo_key).then(|| {
-            let (lw, lh) = (feat.logo_wh.0 as f32 / s, feat.logo_wh.1 as f32 / s);
+        let logo = logo.map(|(tex, wh, a)| {
+            let (lw, lh) = (wh.0 as f32 / s, wh.1 as f32 / s);
             let k = (520.0 / lw).min(140.0 / lh);
-            (lw * k, lh * k)
+            (tex, lw * k, lh * k, a)
         });
         // The words stand on the focused row (or on the carousel's buttons, when the focus is on them), built upwards.
         let actions = HERO_H - 100.0;
         let bottom = if on_feat { actions - 26.0 } else { HERO_H - 40.0 };
         let desc_h = hero.desc.len() as f32 * 22.0 * 1.45;
-        let title_h = logo.map_or(hero.title.len() as f32 * theme::DISPLAY * 1.08, |(_, h)| h);
+        let title_h = logo.map_or(hero.title.len() as f32 * theme::DISPLAY * 1.08, |(_, _, h, _)| h);
         let mut y = bottom - desc_h - 46.0 - title_h;
-        if let Some((w, h)) = logo {
-            r.image(feat.logo, CONTENT_X * s, y * s, w * s, h * s, 0.0, [0.0, 0.0, 1.0, 1.0], alpha(WHITE, ta));
+        if let Some((tex, w, h, a)) = logo {
+            r.image(tex, CONTENT_X * s, y * s, w * s, h * s, 0.0, [0.0, 0.0, 1.0, 1.0], alpha(WHITE, ta.min(a)));
             y += h;
         } else {
             for line in &hero.title {

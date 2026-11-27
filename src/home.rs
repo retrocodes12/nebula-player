@@ -2,6 +2,7 @@
 //! All measures are in 1080p units and scaled to the real screen when drawn.
 mod draw;
 mod featured;
+mod hero;
 mod pointer;
 mod resume;
 
@@ -95,9 +96,21 @@ struct Hero {
     imdb: String,
     text_at: f32,
     serial: u64,
+    /// The next title's words, waiting for its picture (`hero.rs`), and the showing of the words now up.
+    waiting: Option<hero::Waiting>,
+    words_serial: u64,
+    /// The picture of words that went up without it: (showing, address, since).
+    late: Option<(u64, String, f32)>,
     tex: u32,
     old: u32,
     tex_at: f32,
+}
+
+impl Hero {
+    /// How much the old picture shows: all of it under a new one, fading out when no new one came.
+    fn old_alpha(&self, now: f32) -> f32 {
+        if self.tex != 0 { 1.0 } else { 1.0 - ((now - self.tex_at) / 0.4).clamp(0.0, 1.0) }
+    }
 }
 
 pub struct Home {
@@ -112,6 +125,8 @@ pub struct Home {
     target_y: f32,
     hero: Hero,
     feat: featured::Featured,
+    /// Textures let go, deleted at the next pump (where the renderer is at hand).
+    gone: Vec<u32>,
     uploads: VecDeque<Upload>,
     posters: usize,
     last_ready: f32,
@@ -139,6 +154,7 @@ impl Home {
             glide_y: 0.0,
             target_y: 0.0,
             hero: Hero::default(),
+            gone: Vec::new(),
             feat: featured::Featured { on: true, ..Default::default() },
             uploads: VecDeque::new(),
             posters: 0,
@@ -302,7 +318,7 @@ impl Home {
         }
         busy |= ease_unit(&mut self.focus_t, 1.0, 20.0, dt);
         busy |= ease_unit(&mut self.prev_t, 0.0, 20.0, dt);
-        busy |= now - self.hero.tex_at < 0.45 || now - self.hero.text_at < 0.3 || now - self.last_ready < 0.35;
+        busy |= now - self.hero.tex_at < 0.45 || now - self.hero.text_at < 0.3 || now - self.last_ready < 0.35 || self.hero.waiting.is_some() || now - self.feat.logo_at < 0.3;
         self.featured_tick();
         let wanted = if self.feat.button.is_some() { Some((usize::MAX, self.feat.ix)) } else { self.focus_id };
         busy |= wanted != self.hero.shown || !self.uploads.is_empty();
@@ -328,8 +344,12 @@ impl Home {
                         changed = true;
                     }
                 }
-                Reply::Missed(..) => {}
+                // The hero's picture or logo cannot be had: the words waiting for it go up without it.
+                Reply::Missed(key, stale) => self.hero_missed(key, stale),
             }
+        }
+        for tex in self.gone.drain(..) {
+            r.delete_texture(tex);
         }
         let mut budget = UPLOAD_BUDGET;
         while budget > 0 {
@@ -354,6 +374,7 @@ impl Home {
         } else {
             self.follow_hero(t);
         }
+        self.hero_words();
         self.ask_posters();
         self.trim_posters(r);
         changed
@@ -367,7 +388,7 @@ impl Home {
                     r.delete_texture(self.feat.logo);
                 }
                 (self.feat.logo, self.feat.logo_for, self.feat.logo_wh) = (u.tex, u.key, (u.pic.w, u.pic.h));
-                self.hero.text_at = now;
+                self.feat.logo_at = now;
             } else {
                 r.delete_texture(u.tex);
             }
@@ -378,12 +399,11 @@ impl Home {
                 r.delete_texture(u.tex); // the focus moved on while this one loaded
                 return;
             }
-            if self.hero.old != 0 {
-                r.delete_texture(self.hero.old);
+            // Held for its words; come after they went up, it goes up at once.
+            match self.hero.waiting.as_mut() {
+                Some(w) if w.serial() == self.hero.serial => w.pic = u.tex,
+                _ => self.picture_up(u.tex),
             }
-            self.hero.old = self.hero.tex;
-            self.hero.tex = u.tex;
-            self.hero.tex_at = now;
             return;
         }
         match self.card_mut(u.key) {
@@ -402,24 +422,8 @@ impl Home {
         if self.hero.shown == Some(id) || self.now - self.hero.since < HERO_DWELL {
             return;
         }
-        let s = self.s;
         let Some(item) = self.rows.iter().find(|r| r.order == id.0).and_then(|r| r.cards.get(id.1)).map(|c| c.item.clone()) else { return };
-        self.hero.shown = Some(id);
-        self.hero.title = t.wrap(SEMIBOLD, px(crate::theme::DISPLAY, s), &item.name, 900.0 * s, 2);
-        self.hero.desc = t.wrap(REGULAR, px(22.0, s), &item.description, 720.0 * s, 3);
-        (self.hero.facts, self.hero.imdb) = (draw::meta_line(&item.facts), item.rating.clone());
-        self.hero.text_at = self.now;
-        self.hero.serial += 1;
-        // No backdrop: the poster, cut to fill the same place (never an empty band).
-        let art = if item.background.is_empty() { &item.poster } else { &item.background };
-        if !art.is_empty() {
-            self.pics.want(HERO_KEY | self.hero.serial, art, (1138.0 * s) as u32, (640.0 * s) as u32);
-        }
-        // The title's logo in place of its name, when its add-on names one.
-        self.feat.logo_key = featured::LOGO_KEY | self.hero.serial;
-        if !item.logo.is_empty() {
-            self.pics.want_logo(self.feat.logo_key, &item.logo, (560.0 * s) as u32, (170.0 * s) as u32);
-        }
+        self.show_in_hero(&item, id, t);
     }
 
     fn ask_posters(&mut self) {

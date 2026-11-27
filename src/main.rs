@@ -451,7 +451,7 @@ fn main() {
             let shown = Instant::now();
             let gap = last_swap.map(|p| (shown - p).as_secs_f32() * 1000.0);
             last_swap = Some(shown);
-            bench.frame(gap, work);
+            bench.frame(gap, work, moving);
             if let Some(g) = gap {
                 recent.push_back((g, work));
                 if recent.len() > 120 {

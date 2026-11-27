@@ -1,5 +1,6 @@
 //! A scripted run of remote presses that records how evenly frames reach the
 //! screen, so a television can be measured without anyone holding the remote.
+mod stutter;
 use crate::ui::Button as Key;
 use serde_json::{json, Value};
 
@@ -146,7 +147,8 @@ impl Bench {
     }
 
     /// Records a frame shown while a scene runs. `gap` is None for the first frame after a pause in drawing.
-    pub fn frame(&mut self, gap: Option<f32>, work: f32) {
+    pub fn frame(&mut self, gap: Option<f32>, work: f32, moving: bool) {
+        stutter::frame(gap, work, moving);
         if !self.running() {
             return;
         }
@@ -183,7 +185,7 @@ mod tests {
             if let Some(k) = b.tick(now, true, 3) {
                 keys.push(k);
             }
-            b.frame(Some(16.7), 1.0);
+            b.frame(Some(16.7), 1.0, false);
             now += 1.0 / 60.0;
         }
         assert!(b.done);

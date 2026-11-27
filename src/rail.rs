@@ -53,8 +53,15 @@ impl Rail {
         let w = self.width();
         // Closed, the icons stand on Home's own charcoal (rows slide away under it); open, a panel.
         let ground: Color = [13, 13, 13, 255];
-        r.fill(0.0, 0.0, w * s, 1080.0 * s, if self.open > 0.0 { [11, 11, 15, 255] } else { ground });
-        r.gradient(w * s, 0.0, 48.0 * s, 1080.0 * s, [alpha(ground, 0.9), alpha(ground, 0.0), alpha(ground, 0.0), alpha(ground, 0.9)]);
+        // Open, the page behind steps back and the panel's edge melts into it over a wide band (it cut the page's
+        // words off at a hard line before), the panel's colour coming in as it opens rather than at once.
+        if self.open > 0.0 {
+            r.fill(w * s, 0.0, (1920.0 - w) * s, 1080.0 * s, [0, 0, 0, (110.0 * self.open) as u8]);
+        }
+        let panel = mix(ground, [11, 11, 15, 255], self.open);
+        r.fill(0.0, 0.0, w * s, 1080.0 * s, panel);
+        let edge = 48.0 + 132.0 * self.open;
+        r.gradient(w * s - 1.0, 0.0, edge * s, 1080.0 * s, [alpha(panel, 0.92), alpha(panel, 0.0), alpha(panel, 0.0), alpha(panel, 0.92)]);
         for (i, icon) in icons::RAIL.iter().enumerate() {
             let y = 400.0 + 70.0 * i as f32;
             let lit = self.focus == Some(i);
@@ -68,6 +75,12 @@ impl Rail {
             }
         }
     }
+}
+
+/// `a` to `b` by `k` (0 to 1).
+fn mix(a: Color, b: Color, k: f32) -> Color {
+    let k = k.clamp(0.0, 1.0);
+    std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * k).round() as u8)
 }
 
 #[cfg(test)]

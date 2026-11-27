@@ -26,6 +26,8 @@ pub(super) struct Featured {
     /// Which showing the logo texture belongs to, and its size in pixels.
     pub logo_for: u64,
     pub logo_wh: (u32, u32),
+    /// When the logo came (it fades in on its own).
+    pub logo_at: f32,
 }
 
 /// Logos are keyed from here, one key per showing.
@@ -122,21 +124,8 @@ impl Home {
     pub(super) fn follow_featured(&mut self, t: &mut Text) {
         let Some(item) = self.feat.current().cloned() else { return };
         let id = (usize::MAX, self.feat.ix);
-        if self.hero.shown == Some(id) {
-            return;
-        }
-        let s = self.s;
-        self.hero.shown = Some(id);
-        self.hero.title = t.wrap(SEMIBOLD, px(crate::theme::DISPLAY, s), &item.name, 900.0 * s, 2);
-        self.hero.desc = t.wrap(REGULAR, px(22.0, s), &item.description, 720.0 * s, 3);
-        (self.hero.facts, self.hero.imdb) = (super::draw::meta_line(&item.facts), item.rating.clone());
-        self.hero.text_at = self.now;
-        self.hero.serial += 1;
-        let art = if item.background.is_empty() { &item.poster } else { &item.background };
-        self.pics.want(HERO_KEY | self.hero.serial, art, (1138.0 * s) as u32, (640.0 * s) as u32);
-        self.feat.logo_key = LOGO_KEY | self.hero.serial;
-        if !item.logo.is_empty() {
-            self.pics.want_logo(self.feat.logo_key, &item.logo, (560.0 * s) as u32, (170.0 * s) as u32);
+        if self.hero.shown != Some(id) {
+            self.show_in_hero(&item, id, t);
         }
     }
 }
