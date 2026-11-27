@@ -3,6 +3,7 @@
 //! cards. Every add-on that offers streams is asked at once and its rows appear
 //! as it answers. OK plays a row.
 mod launch;
+pub use launch::note_brief;
 mod link;
 mod look;
 
@@ -92,6 +93,9 @@ pub struct Streams {
     /// Opened by Shelf: the best stream is picked even when Settings says not to, and Back goes back to Shelf.
     shelf: bool,
     played: bool,
+    /// Streams that turned out to be stand-in clips: never chosen again here. The pick is a retry (the card says so).
+    failed: Vec<String>,
+    retry: bool,
     /// The rows in the order the settings ask for, as places in `rows`.
     order: Vec<usize>,
     /// A row that opens a web page, shown as a code to scan.
@@ -113,7 +117,7 @@ impl Streams {
         let asked = sv.addons.iter().filter(|a| a.offers("stream", &watch.kind, &watch.id)).map(|a| (a.name.clone(), None)).collect();
         let mut pics = Pics::new(&sv.loader);
         pics.want(BACKDROP, &watch.back, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
-        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, chip_scroll: 0.0, notice: (String::new(), 0.0), title: Vec::new(), pics, opened: None, picked: false, asked, done_at: None, chosen: None, shelf: false, played: false, order: Vec::new(), link: None }
+        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, chip_scroll: 0.0, notice: (String::new(), 0.0), title: Vec::new(), pics, opened: None, picked: false, asked, done_at: None, chosen: None, shelf: false, played: false, failed: Vec::new(), retry: false, order: Vec::new(), link: None }
     }
 
     /// The rows the chosen chip lets through, with their place in the whole list.
@@ -153,7 +157,7 @@ impl Streams {
 
     /// The row the player picks by itself: the release chosen last time ("same"), else the first that plays.
     fn auto_row(&self, mode: &str) -> Option<usize> {
-        let playable = |i: &usize| !self.rows[*i].stream.url.is_empty();
+        let playable = |i: &usize| !self.rows[*i].stream.url.is_empty() && !self.failed.contains(&self.rows[*i].stream.url);
         // Never a row this TV plays in silence while another is there.
         let sounding = |i: &usize| playable(i) && !self.rows[*i].silent;
         let same = self.last.as_ref().filter(|_| mode == "same").and_then(|sig| self.order.iter().copied().filter(playable).find(|i| self.rows[*i].addon == sig.addon && crate::play::matches(&self.rows[*i].stream, sig)));
@@ -239,6 +243,20 @@ impl Screen for Streams {
     fn wants(&mut self, sv: &Services) -> Nav {
         // Settings › Streams › Play by itself: after a short wait, or once every add-on has answered. Any press
         // before then means the viewer is choosing; it is never made again on the way back to this list.
+        // Back from a stand-in clip (not the film): the next best plays when the pick was made here by itself, as the
+        // web player's briefCheck does; a stream chosen by hand leaves the list to the viewer, with a word.
+        if let Some(url) = self.played.then(launch::take_brief).flatten() {
+            self.played = false;
+            self.failed.push(url);
+            if !self.touched && !self.auto_mode(sv).is_empty() {
+                self.chosen = self.auto_row(self.auto_mode(sv)).map(|i| (i, sv.now));
+                self.retry = self.chosen.is_some();
+            }
+            if self.chosen.is_none() {
+                self.notice = ("That stream was not ready yet: choose another".into(), sv.now + 5.0);
+            }
+            return Nav::Stay;
+        }
         // Back from what Shelf sent to play: straight back to Shelf, past this list.
         if self.shelf && self.played {
             return Nav::Quit;

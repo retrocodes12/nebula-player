@@ -10,6 +10,18 @@ use crate::text::{Text, MEDIUM, SEMIBOLD};
 use crate::theme;
 use crate::ui::{px, Services};
 
+/// The address of a stream that turned out to be a stand-in clip (a debrid service still fetching the file),
+/// told by the player as it leaves; the list it came back to takes it up.
+static BRIEF: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn note_brief(url: &str) {
+    *BRIEF.lock().unwrap_or_else(|e| e.into_inner()) = Some(url.to_string());
+}
+
+pub(super) fn take_brief() -> Option<String> {
+    BRIEF.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
 /// How long the card says what it chose before the player opens.
 pub(super) const SAY_CHOSEN: f32 = 0.8;
 /// The beat between every add-on having answered and the pick.
@@ -25,7 +37,8 @@ impl Streams {
     fn launch_line(&self) -> String {
         if let Some((i, _)) = self.chosen {
             let row = &self.rows[i];
-            return [String::from("Playing"), row.res.to_string(), row.addon.clone()].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" \u{b7} ").replacen(" \u{b7} ", " ", 1);
+            let line = [String::from("Playing"), row.res.to_string(), row.addon.clone()].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" \u{b7} ").replacen(" \u{b7} ", " ", 1);
+            return if self.retry { format!("That one wasn\u{2019}t ready \u{b7} {line}") } else { line };
         }
         let found: usize = self.asked.iter().filter_map(|a| a.1).sum();
         let still: Vec<&str> = self.asked.iter().filter(|a| a.1.is_none()).map(|a| a.0.as_str()).collect();
