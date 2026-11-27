@@ -241,6 +241,13 @@ fn runtime_words(runtime: &str) -> Option<String> {
     }
 }
 
+/// An address's host alone ("addon.example.com"): what is shown or logged of an add-on. The rest of a configured
+/// add-on's address carries its owner's settings and keys.
+pub fn host_of(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.split(['/', '?', '#']).next().unwrap_or("")
+}
+
 pub fn item_of(m: &Value, addon: usize) -> Option<Item> {
     let name = words(m, "name");
     if name.is_empty() {
@@ -321,7 +328,7 @@ pub fn load(agent: ureq::Agent, addons: Vec<String>, max_rows: usize, max_cards:
         for addon in addons {
             let base = addon.trim_end_matches("/manifest.json").trim_end_matches('/').to_string();
             let Some(manifest) = get_json(&agent, &format!("{base}/manifest.json")) else {
-                let _ = tx.send(Msg::Error(format!("No answer from {base}")));
+                let _ = tx.send(Msg::Error(format!("No answer from {}", host_of(&base))));
                 continue;
             };
             let addon = Arc::new(Addon::new(&base, manifest));
@@ -336,7 +343,7 @@ pub fn load(agent: ureq::Agent, addons: Vec<String>, max_rows: usize, max_cards:
                 order += 1;
                 workers.push(std::thread::spawn(move || {
                     let Some(cat) = get_json(&agent, &format!("{base}/catalog/{kind}/{id}.json")) else {
-                        eprintln!("nebula-native: no answer for {kind}/{id} from {base}");
+                        eprintln!("nebula-native: no answer for {kind}/{id} from {}", host_of(&base));
                         return;
                     };
                     let mut items = parse_items(&cat, ix);

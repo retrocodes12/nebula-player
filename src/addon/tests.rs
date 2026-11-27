@@ -102,3 +102,10 @@ fn catalog_text_written_for_a_web_page_is_read_plainly() {
     assert_eq!(unescape("Fast &amp; Furious &#39;Tokyo&#39;"), "Fast & Furious 'Tokyo'");
     assert_eq!(unescape("plain"), "plain");
 }
+
+#[test]
+fn only_the_host_of_an_addon_is_shown() {
+    assert_eq!(host_of("https://addon.example.com/c/eyJzZWNyZXQiOjF9/manifest.json"), "addon.example.com");
+    assert_eq!(host_of("http://127.0.0.1:8871"), "127.0.0.1:8871");
+    assert_eq!(host_of("addon.example.com/x?k=1"), "addon.example.com");
+}
