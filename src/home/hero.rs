@@ -5,6 +5,35 @@
 //! hold them, and a picture that never comes lets the old one fade out.
 use super::*;
 
+#[derive(Default)]
+pub(super) struct Hero {
+    /// When the focus last moved: the hero follows once it has rested.
+    pub(super) since: f32,
+    pub(super) shown: Option<(usize, usize)>,
+    pub(super) title: Vec<String>,
+    pub(super) desc: Vec<String>,
+    /// The line under the title, Nuvio's way ("Movie • Action • 1h 40m • 2026"), and the IMDb rating.
+    pub(super) facts: String,
+    pub(super) imdb: String,
+    pub(super) text_at: f32,
+    pub(super) serial: u64,
+    /// The next title's words, waiting for its picture (`hero.rs`), and the showing of the words now up.
+    pub(super) waiting: Option<Waiting>,
+    pub(super) words_serial: u64,
+    /// The picture of words that went up without it: (showing, address, since).
+    pub(super) late: Option<(u64, String, f32)>,
+    pub(super) tex: u32,
+    pub(super) old: u32,
+    pub(super) tex_at: f32,
+}
+
+impl Hero {
+    /// How much the old picture shows: all of it under a new one, fading out when no new one came.
+    pub(super) fn old_alpha(&self, now: f32) -> f32 {
+        if self.tex != 0 { 1.0 } else { 1.0 - ((now - self.tex_at) / 0.4).clamp(0.0, 1.0) }
+    }
+}
+
 /// The words of the next title, waiting for its picture.
 pub(super) struct Waiting {
     title: Vec<String>,

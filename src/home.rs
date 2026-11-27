@@ -84,35 +84,6 @@ struct Upload {
     row: u32,
 }
 
-#[derive(Default)]
-struct Hero {
-    /// When the focus last moved: the hero follows once it has rested.
-    since: f32,
-    shown: Option<(usize, usize)>,
-    title: Vec<String>,
-    desc: Vec<String>,
-    /// The line under the title, Nuvio's way ("Movie • Action • 1h 40m • 2026"), and the IMDb rating.
-    facts: String,
-    imdb: String,
-    text_at: f32,
-    serial: u64,
-    /// The next title's words, waiting for its picture (`hero.rs`), and the showing of the words now up.
-    waiting: Option<hero::Waiting>,
-    words_serial: u64,
-    /// The picture of words that went up without it: (showing, address, since).
-    late: Option<(u64, String, f32)>,
-    tex: u32,
-    old: u32,
-    tex_at: f32,
-}
-
-impl Hero {
-    /// How much the old picture shows: all of it under a new one, fading out when no new one came.
-    fn old_alpha(&self, now: f32) -> f32 {
-        if self.tex != 0 { 1.0 } else { 1.0 - ((now - self.tex_at) / 0.4).clamp(0.0, 1.0) }
-    }
-}
-
 pub struct Home {
     rows: Vec<RowView>,
     focus_row: usize,
@@ -123,7 +94,7 @@ pub struct Home {
     scroll_y: f32,
     glide_y: f32,
     target_y: f32,
-    hero: Hero,
+    hero: hero::Hero,
     feat: featured::Featured,
     /// Textures let go, deleted at the next pump (where the renderer is at hand).
     gone: Vec<u32>,
@@ -153,7 +124,7 @@ impl Home {
             scroll_y: 0.0,
             glide_y: 0.0,
             target_y: 0.0,
-            hero: Hero::default(),
+            hero: hero::Hero::default(),
             gone: Vec::new(),
             feat: featured::Featured { on: true, ..Default::default() },
             uploads: VecDeque::new(),
@@ -198,7 +169,8 @@ impl Home {
                 r.delete_texture(tex);
             }
         }
-        for tex in [std::mem::take(&mut self.hero.tex), std::mem::take(&mut self.hero.old)] {
+        let held = self.hero.waiting.take().map_or(0, |w| w.pic);
+        for tex in [std::mem::take(&mut self.hero.tex), std::mem::take(&mut self.hero.old), held].into_iter().chain(self.gone.drain(..)) {
             if tex != 0 {
                 r.delete_texture(tex);
             }
@@ -208,7 +180,7 @@ impl Home {
                 r.delete_texture(u.tex);
             }
         }
-        self.hero = Hero::default();
+        self.hero = hero::Hero::default();
         if self.feat.logo != 0 {
             r.delete_texture(self.feat.logo);
         }
