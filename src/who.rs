@@ -23,7 +23,7 @@ pub struct Profile {
 const COLORS: [(&str, &str); 5] = [("b", "#0A84FF"), ("c", "#30D158"), ("d", "#BF5AF2"), ("e", "#FF9F0A"), ("f", "#FF375F")];
 
 fn color_of(hex: &str) -> Option<Color> {
-    let h = hex.strip_prefix('#').filter(|h| h.len() == 6)?;
+    let h = hex.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
     let part = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
     Some([part(0)?, part(2)?, part(4)?, 255])
 }
@@ -267,6 +267,13 @@ impl Screen for Who {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_colour_must_be_six_hex_digits() {
+        assert_eq!(color_of("#0A84FF"), Some([10, 132, 255, 255]));
+        assert_eq!(color_of("#\u{20ac}abc"), None);
+        assert_eq!(color_of("#zzzzzz"), None);
+    }
+
     use super::*;
     use serde_json::json;
 

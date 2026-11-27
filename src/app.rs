@@ -99,7 +99,8 @@ impl App {
                 }
                 self.stack.push(screen);
             }
-            Nav::Quit => self.quit = true,
+            // Development: `NEBULA_NO_QUIT=1` keeps a random walk inside the app.
+            Nav::Quit => self.quit = std::env::var_os("NEBULA_NO_QUIT").is_none(),
             Nav::Pop | Nav::Reload => {
                 self.reload |= matches!(nav, Nav::Reload);
                 match self.stack.pop() {

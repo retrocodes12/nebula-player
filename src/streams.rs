@@ -147,6 +147,8 @@ impl Streams {
         self.rows.clear();
         self.addons.clear();
         self.order.clear();
+        // A pick made among the rows just let go is no longer one.
+        (self.chosen, self.retry) = (None, false);
     }
 
     /// Puts the rows in the order the settings ask for.
@@ -245,7 +247,7 @@ impl Screen for Streams {
         // before then means the viewer is choosing; it is never made again on the way back to this list.
         // Back from a stand-in clip (not the film): the next best plays when the pick was made here by itself, as the
         // web player's briefCheck does; a stream chosen by hand leaves the list to the viewer, with a word.
-        if let Some(url) = self.played.then(launch::take_brief).flatten() {
+        if let Some(url) = self.played.then(|| launch::take_brief(&self.watch.id)).flatten() {
             self.played = false;
             self.failed.push(url);
             if !self.touched && !self.auto_mode(sv).is_empty() {

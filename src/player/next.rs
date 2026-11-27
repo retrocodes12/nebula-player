@@ -77,7 +77,7 @@ impl PlayerScreen {
         // which plays the next stream when it chose this one by itself.
         if self.started && self.stand_in() && !self.live {
             crate::log("player: a stand-in clip, not the film: back to the list");
-            crate::streams::note_brief(&self.play.url);
+            crate::streams::note_brief(&self.play.url, &self.play.watch.id);
             return Nav::Pop;
         }
         if self.sleep_at.is_some_and(|at| sv.now >= at) {

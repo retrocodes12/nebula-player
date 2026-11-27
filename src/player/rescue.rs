@@ -124,6 +124,8 @@ pub(super) struct Rescue {
     /// still loading, which counts only if it never starts.
     pub tv_error: Option<(String, f32)>,
     load_error: Option<(String, f32)>,
+    /// Where the TV last said "end of stream" that was taken for a drop.
+    eos_at: Option<i64>,
 }
 
 /// How long a stream that reported an error while loading has to start playing before the error counts.
@@ -379,9 +381,13 @@ impl PlayerScreen {
 
     fn judge_end(&mut self, sv: &Services) {
         let near_end = !self.live && self.dur_ms.is_some_and(|d| d > 0 && self.pos_ms >= d - END_SLACK_MS);
-        if !self.ended || near_end || self.stand_in() {
+        // The end again at the same place after picking it up there: the stream truly ends there (a length the
+        // TV overstated, a live event that is over), not a drop to try again and again.
+        let again = self.rescue.eos_at.is_some_and(|at| (self.pos_ms - at).abs() < 5_000);
+        if !self.ended || near_end || self.stand_in() || again {
             return;
         }
+        self.rescue.eos_at = Some(self.pos_ms);
         self.ended = false;
         crate::log(&format!("media: the TV said the stream ended at {}{}, taken for a drop", super::clock(self.pos_ms), self.dur_ms.map_or(String::new(), |d| format!(" of {}", super::clock(d)))));
         (self.failed, self.failed_at) = (Some("the stream ended early".to_string()), (sv.now, self.pos_ms));

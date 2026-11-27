@@ -12,14 +12,16 @@ use crate::ui::{px, Services};
 
 /// The address of a stream that turned out to be a stand-in clip (a debrid service still fetching the file),
 /// told by the player as it leaves; the list it came back to takes it up.
-static BRIEF: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// With the title it was for: only that title's list takes it (the list under a next episode is the episode before's).
+static BRIEF: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
 
-pub fn note_brief(url: &str) {
-    *BRIEF.lock().unwrap_or_else(|e| e.into_inner()) = Some(url.to_string());
+pub fn note_brief(url: &str, title_id: &str) {
+    *BRIEF.lock().unwrap_or_else(|e| e.into_inner()) = Some((url.to_string(), title_id.to_string()));
 }
 
-pub(super) fn take_brief() -> Option<String> {
-    BRIEF.lock().unwrap_or_else(|e| e.into_inner()).take()
+/// The stand-in stream of title `id`, if one was told (one for another title is let go).
+pub(super) fn take_brief(id: &str) -> Option<String> {
+    BRIEF.lock().unwrap_or_else(|e| e.into_inner()).take().and_then(|(url, of)| (of == id).then_some(url))
 }
 
 /// How long the card says what it chose before the player opens.

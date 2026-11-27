@@ -47,9 +47,9 @@ pub fn start_load(agent: &ureq::Agent, opts: &Opts, tx: Sender<addon::Msg>) {
         };
         ask(account::vkey("progress"), addon::Msg::Progress);
         // The viewer's own Seekr key (scrub pictures), the profile's or else the account's.
-        if let Some(doc) = account::kv_get(&agent, &creds, &account::vkey("seekr")).or_else(|| account::kv_get(&agent, &creds, "seekr")) {
-            crate::seekr::arrived(&doc);
-        }
+        // (none: the key of the profile before is let go)
+        let seekr = account::kv_get(&agent, &creds, &account::vkey("seekr")).or_else(|| account::kv_get(&agent, &creds, "seekr"));
+        crate::seekr::arrived(seekr.as_deref().unwrap_or(""));
         ask(account::vkey("settings"), addon::Msg::Settings);
         ask(account::vkey("library"), addon::Msg::Library);
         ask("sub_style".to_string(), addon::Msg::SubStyle);

@@ -141,7 +141,7 @@ pub fn attr(tag: &str, name: &str) -> Option<String> {
 
 pub fn iv_of(text: &str) -> Option<[u8; 16]> {
     let h = text.trim().trim_start_matches("0x").trim_start_matches("0X");
-    if h.len() > 32 || h.is_empty() {
+    if h.len() > 32 || h.is_empty() || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let h = format!("{h:0>32}");
@@ -406,6 +406,14 @@ fn serve_sealed(sock: &mut TcpStream, relay: &Relay, url: &str, k: &Sealed, ask:
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_iv_that_is_not_hex_is_no_iv() {
+        assert_eq!(iv_of("0x0000000000000000000000000000000A").map(|v| v[15]), Some(10));
+        // A character of two or more bytes must not cut the text in the middle of itself.
+        assert_eq!(iv_of("0x\u{e9}\u{e9}\u{e9}\u{e9}"), None);
+        assert_eq!(iv_of("\u{20ac}abc"), None);
+    }
+
     use super::*;
 
     #[test]
