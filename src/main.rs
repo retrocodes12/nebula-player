@@ -216,8 +216,7 @@ fn main() {
     if let Some(url) = &opts.play {
         app.push(Box::new(player::PlayerScreen::new(play::Play::bare("Playback test", url), &app.sv)));
     }
-    // Shelf (the TV's home app) sends a title to play: its streams, the best one picked at once, Back to Shelf.
-    if let Some(t) = &opts.title {
+    if let Some(t) = &opts.title { // Shelf (the TV's home app) sends a title to play: its streams, the best one picked, Back to Shelf
         app.push(Box::new(streams::Streams::from_shelf(t, &app.sv)));
     }
     let gl_info = json!({ "vendor": gl::string(gl::VENDOR), "renderer": gl::string(gl::RENDERER), "version": gl::string(gl::VERSION) });
