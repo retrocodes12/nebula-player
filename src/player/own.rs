@@ -23,6 +23,8 @@ pub(super) struct Own {
     /// Seekr's scrub pictures for what plays, once its length is known (`crate::seekr`).
     pub seekr: Option<crate::seekr::Seekr>,
     pub seekr_asked: bool,
+    /// The index is read once the picture is up (`f32::INFINITY` until then; then the moment it is due).
+    wait: Option<f32>,
 }
 
 /// The label of a file's own track: its name, else the language with Forced or SDH.
@@ -30,14 +32,22 @@ const PREFIX: &str = "inner:";
 const PICTURES: &str = "pgs:";
 
 impl Own {
+    /// One whose index is read once the picture is up. Read beside the TV's first reads, it took the same server's
+    /// connections and bandwidth (up to 8 MB of index at the file's end) and, for a debrid link, made the server
+    /// look the link up again, at the moment the TV waits for its first picture.
+    pub fn later() -> Own {
+        let mut me = Own::default();
+        me.wait = Some(f32::INFINITY);
+        me
+    }
+
     /// Starts reading a plain file's index (not a playlist, not a stream put together here).
-    pub fn open(agent: &ureq::Agent, url: &str, headers: &[(String, String)]) -> Own {
+    fn begin(&mut self, agent: &ureq::Agent, url: &str, headers: &[(String, String)]) {
         let plain = (url.starts_with("http://") || url.starts_with("https://")) && !crate::dash::is_dash(url) && !url.split(['?', '#']).next().unwrap_or("").to_lowercase().ends_with(".m3u8");
-        if !plain {
-            return Own::default();
+        if plain {
+            let (src, rx) = inner::start(agent.clone(), url, headers.to_vec());
+            (self.src, self.rx) = (Some(src), Some(rx));
         }
-        let (src, rx) = inner::start(agent.clone(), url, headers.to_vec());
-        Own { src: Some(src), rx: Some(rx), index: None, more: None, stop: Arc::default(), pictures: None, retired: Vec::new(), seekr: None, seekr_asked: false }
     }
 
     fn halt(&mut self) {
@@ -61,6 +71,16 @@ impl Drop for Own {
 impl PlayerScreen {
     /// Takes in the file's index when it arrives, and lines as they are read.
     pub(super) fn tick_own(&mut self, sv: &Services) {
+        match self.own.wait {
+            Some(f32::INFINITY) if self.started => self.own.wait = Some(sv.now + 2.0),
+            Some(at) if sv.now >= at => {
+                self.own.wait = None;
+                // From where the link led (the engine already followed its redirects), not the add-on's address again.
+                let url = self.held.as_ref().and_then(|h| h.resolved()).unwrap_or_else(|| self.play.url.clone());
+                self.own.begin(&sv.agent, &url, &self.play.headers);
+            }
+            _ => {}
+        }
         if let Some(ix) = self.own.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.own.rx = None;
             let mut seen: Vec<String> = Vec::new();
@@ -106,7 +126,7 @@ impl PlayerScreen {
         let mut retired = std::mem::take(&mut old.retired);
         retired.extend(old.pictures.take());
         drop(old);
-        self.own = if self.made.is_some() { Own::default() } else { Own::open(&sv.agent, &self.play.url, &self.play.headers) };
+        self.own = if self.made.is_some() { Own::default() } else { Own::later() };
         self.own.retired = retired;
         self.subs.raw.retain(|t| t.addon != "Built in" && t.addon != "This stream");
         self.subs.raw.extend(self.play.subs.iter().map(|(lang, url)| Track { lang: subs::lang_name(lang), label: String::new(), url: url.clone(), addon: "This stream".into() }));

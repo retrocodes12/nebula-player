@@ -10,6 +10,7 @@ use fit::FITS;
 mod keys;
 mod next;
 mod open;
+pub use open::{cool, warm};
 mod save;
 mod party;
 mod tracking;
@@ -206,7 +207,7 @@ impl PlayerScreen {
         skip::fetch(sv.agent.clone(), &play.watch.id, seg_tx);
         let next_ep = play.next_episode().cloned();
         let (play_kind, play_id) = (play.watch.kind.clone(), play.watch.id.clone());
-        let own = if made.is_some() { own::Own::default() } else { own::Own::open(&sv.agent, &play.url, &play.headers) };
+        let own = if made.is_some() { own::Own::default() } else { own::Own::later() };
         let mut me = PlayerScreen {
             play,
             player,

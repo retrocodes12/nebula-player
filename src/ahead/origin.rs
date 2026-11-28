@@ -45,6 +45,11 @@ impl Origin {
         Origin { first: url.to_string(), now: Mutex::new(url.to_string()), headers, agent }
     }
 
+    /// Where the address led after its redirects (the address itself until the first look).
+    pub fn now(&self) -> String {
+        self.now.lock().map(|u| u.clone()).unwrap_or_else(|_| self.first.clone())
+    }
+
     fn ask(&self, url: &str, range: &str) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
         crate::images::with_retry(|| {
             let mut req = self.agent.get(url).header("Range", range);

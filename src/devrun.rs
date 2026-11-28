@@ -41,6 +41,21 @@ pub fn inner(url: &str) -> ! {
 
 /// `--relay <address>`: passes an HLS stream through the app with `NEBULA_RELAY_HEADER` ("Name: value") and prints
 /// the loopback address a player can read it from.
+/// `--ahead <address>`: holds the stream in the download-ahead engine, prints its loopback address and the engine's
+/// state every second (for timing the engine against the server itself).
+pub fn ahead(url: &str) -> ! {
+    let engine = ahead::Engine::start().expect("a loopback port");
+    let headers = std::env::var("NEBULA_RELAY_HEADER").ok().and_then(|h| h.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))).into_iter().collect();
+    let held = engine.open(url, headers, ahead::budget()).expect("an address that can be held");
+    println!("{}", held.url);
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        if let Some(st) = held.stats() {
+            eprintln!("ahead: reading at {} MB, {} MB ahead, {} MB held, {:.1} Mb/s, {} lane(s)", st.pos >> 20, st.ahead >> 20, st.held >> 20, st.speed as f64 * 8.0 / 1e6, st.lanes);
+        }
+    }
+}
+
 pub fn relay(url: &str) -> ! {
     let engine = ahead::Engine::start().expect("a loopback port");
     let headers = std::env::var("NEBULA_RELAY_HEADER").ok().and_then(|h| h.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))).into_iter().collect();

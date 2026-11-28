@@ -26,8 +26,9 @@ pub(super) fn take_brief(id: &str) -> Option<String> {
 
 /// How long the card says what it chose before the player opens.
 pub(super) const SAY_CHOSEN: f32 = 0.8;
-/// The beat between every add-on having answered and the pick.
-pub(super) const AFTER_ALL: f32 = 0.7;
+/// The beat between every add-on having answered and the pick. None: it was the web player's 0.7 s, a wait with
+/// nothing left to wait for (the pick is made from what is in), and playback is what the viewer is waiting for.
+pub(super) const AFTER_ALL: f32 = 0.0;
 
 impl Streams {
     /// The card is up: the pick is coming and the viewer has not taken over.

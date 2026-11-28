@@ -31,7 +31,21 @@ pub fn set_joined(on: bool) {
 /// Whether a DASH stream should be played this way here: the player is there, it has not failed
 /// before in this run, and the device was not told to play the other way (`dash` = `joined`).
 pub fn wanted() -> bool {
-    !GAVE_UP.load(Ordering::Relaxed) && crate::account::device("dash") != "joined" && pipe::available()
+    !GAVE_UP.load(Ordering::Relaxed) && crate::account::device("dash") != "joined" && !refused_here() && pipe::available()
+}
+
+/// The TV's player refused a stream fed this way with an error of its own (his LG: "601 Resource Allocation
+/// Error" at every load) before ever showing a picture: kept on this TV for this version of the app, so every
+/// launch's first DASH or sports stream no longer pays for a try that cannot work (fetch, load, refusal, unload,
+/// then everything again the joined way). A new version tries once more.
+const REFUSED: &str = "fed_refused";
+
+fn refused_here() -> bool {
+    crate::account::device(REFUSED) == env!("CARGO_PKG_VERSION")
+}
+
+fn remember_refusal() {
+    crate::account::set_device(REFUSED, env!("CARGO_PKG_VERSION"));
 }
 
 enum Cmd {
@@ -304,6 +318,7 @@ impl Feeder {
                 pipe::ERROR_NUMBER | pipe::ERROR_TEXT => {
                     crate::log(&format!("fed: the TV's player reports an error: {num} {}", text.chars().take(200).collect::<String>()));
                     if !self.ever_shown {
+                        remember_refusal();
                         self.fail("The TV's player could not play this stream");
                     }
                 }

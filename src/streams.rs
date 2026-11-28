@@ -148,7 +148,10 @@ impl Streams {
         self.addons.clear();
         self.order.clear();
         // A pick made among the rows just let go is no longer one.
-        (self.chosen, self.retry) = (None, false);
+        if self.chosen.take().is_some() {
+            crate::player::cool();
+        }
+        self.retry = false;
     }
 
     /// Puts the rows in the order the settings ask for.
@@ -188,12 +191,24 @@ impl Streams {
         s
     }
 
+    fn play_of(&self, i: usize) -> Play {
+        let row = &self.rows[i];
+        Play::new(self.watch.clone(), &self.episode, &row.stream, &row.addon, row.res, self.series.clone())
+    }
+
     fn play_row(&mut self, i: usize, sv: &Services) -> Nav {
         self.played = true;
-        let row = &self.rows[i];
-        let play = Play::new(self.watch.clone(), &self.episode, &row.stream, &row.addon, row.res, self.series.clone());
+        let play = self.play_of(i);
         crate::play::remember(&self.watch.kind, &self.watch.id, &play.sig);
         Nav::Push(Box::new(PlayerScreen::new(play, sv)))
+    }
+
+    /// The card chose a row by itself: it starts coming in while the card says so.
+    fn chose_by_itself(&mut self, i: Option<usize>, sv: &Services) {
+        self.chosen = i.map(|i| (i, sv.now));
+        if let Some(i) = i {
+            crate::player::warm(&self.play_of(i), sv);
+        }
     }
 }
 
@@ -251,7 +266,7 @@ impl Screen for Streams {
             self.played = false;
             self.failed.push(url);
             if !self.touched && !self.auto_mode(sv).is_empty() {
-                self.chosen = self.auto_row(self.auto_mode(sv)).map(|i| (i, sv.now));
+                self.chose_by_itself(self.auto_row(self.auto_mode(sv)), sv);
                 self.retry = self.chosen.is_some();
             }
             if self.chosen.is_none() {
@@ -268,7 +283,10 @@ impl Screen for Streams {
         // The card has said what it chose: now it plays (unless the viewer took over meanwhile).
         if let Some((i, at)) = self.chosen {
             if self.touched || sv.now - at < launch::SAY_CHOSEN {
-                self.chosen = self.chosen.filter(|_| !self.touched);
+                if self.touched {
+                    self.chosen = None;
+                    crate::player::cool();
+                }
                 return Nav::Stay;
             }
             self.chosen = None;
@@ -280,7 +298,7 @@ impl Screen for Streams {
             return Nav::Stay;
         }
         self.picked = true;
-        self.chosen = self.auto_row(mode).map(|i| (i, sv.now));
+        self.chose_by_itself(self.auto_row(mode), sv);
         Nav::Stay
     }
 
@@ -353,6 +371,10 @@ impl Screen for Streams {
 
     fn close(&mut self, r: &mut Renderer) {
         self.pics.close(r);
+        // Back while the card said what it chose: what was fetched for it goes.
+        if self.chosen.is_some() {
+            crate::player::cool();
+        }
     }
 
     fn hover(&mut self, id: u64, _sv: &Services) -> bool {

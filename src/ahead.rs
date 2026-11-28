@@ -212,6 +212,11 @@ impl Engine {
 }
 
 impl Handle {
+    /// Where the stream's address led, once the first look has followed its redirects.
+    pub fn resolved(&self) -> Option<String> {
+        lock(&self.src).probe.as_ref().is_some_and(|p| p.is_ok()).then(|| self.src.origin.now())
+    }
+
     pub fn stats(&self) -> Option<Stats> {
         let mut st = lock(&self.src);
         let speed = speed_of(&mut st);
