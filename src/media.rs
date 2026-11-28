@@ -443,14 +443,21 @@ impl Drop for Player {
             Kind::Bus { rx, id: Some(_), .. } => {
                 while rx.try_recv().is_ok() {}
                 self.send("unload", json!({}));
-                let until = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+                let asked = std::time::Instant::now();
+                let until = asked + std::time::Duration::from_millis(1500);
+                let mut answered = false;
                 while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
                     match rx.recv_timeout(left) {
-                        Ok(msg) if msg.contains("returnValue") => break,
+                        Ok(msg) if msg.contains("returnValue") => {
+                            answered = true;
+                            break;
+                        }
                         Ok(_) => {}
                         Err(_) => break,
                     }
                 }
+                // The screen stands still meanwhile: the log says for how long (is this wait worth moving off it?).
+                crate::log(&format!("media: unload {} after {} ms", if answered { "answered" } else { "not answered" }, asked.elapsed().as_millis()));
             }
             Kind::Bus { .. } => {}
             Kind::Plain(p) => unsafe {

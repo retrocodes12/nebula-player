@@ -5,7 +5,9 @@
 use super::*;
 
 /// The page's own ground (Nuvio's charcoal, not black).
-const BG: crate::render::Color = [13, 13, 13, 255];
+/// Home's charcoal ground: the frame is cleared to it (`App::ground`), not painted over the clear, a whole
+/// screen of fill a frame less for a TV's GPU.
+pub const BG: crate::render::Color = [13, 13, 13, 255];
 /// How far over the hero's foot the rows still show (a lit card grows a little past its row).
 const ROW_EDGE: f32 = 24.0;
 
@@ -13,7 +15,6 @@ impl Home {
     pub fn draw(&mut self, r: &mut Renderer, t: &mut Text) {
         let s = self.s;
         let oy = -self.scroll_y;
-        r.fill(0.0, 0.0, 1920.0 * s, 1080.0 * s, BG);
         self.draw_hero(r, t, 0.0);
         let (now, frame, focus_row) = (self.now, self.frame, self.focus_row);
         // While the rail has the focus no card is lit.

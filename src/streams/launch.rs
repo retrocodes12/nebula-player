@@ -64,7 +64,7 @@ impl Streams {
         }
         let s = sv.s;
         crate::point::cover_all(1920.0 * s, 1080.0 * s);
-        r.fill(0.0, 0.0, 1920.0 * s, 1080.0 * s, BLACK);
+        // Nothing is under the card (the list is not painted while it shows) but the frame's own black.
         if let Some((tex, a)) = self.pics.get(BACKDROP, sv.now, sv.frame) {
             r.image(tex, 0.0, 0.0, 1920.0 * s, 1080.0 * s, 0.0, [0.0, 0.0, 1.0, 1.0], alpha(WHITE, a));
         }

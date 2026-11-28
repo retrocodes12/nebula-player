@@ -1,6 +1,7 @@
 //! Home: a spotlight hero over rows of posters, moved with the remote's arrows.
 //! All measures are in 1080p units and scaled to the real screen when drawn.
 mod draw;
+pub use draw::BG;
 mod featured;
 mod hero;
 mod pointer;

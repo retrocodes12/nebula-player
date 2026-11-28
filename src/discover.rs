@@ -329,8 +329,8 @@ impl Screen for Discover {
     fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
         let s = sv.s;
         self.grid.draw(r, t, sv);
-        r.fill(0.0, 0.0, 1920.0 * s, (GRID_Y - 24.0) * s, BLACK);
-        crate::point::cover(0.0, 0.0, 1920.0 * s, (GRID_Y - 24.0) * s);
+        r.fill(0.0, 0.0, 1920.0 * s, (GRID_Y - 10.0) * s, BLACK);
+        crate::point::cover(0.0, 0.0, 1920.0 * s, (GRID_Y - 10.0) * s);
         let count = match self.grid.len() {
             0 => String::new(),
             n => format!("{n} titles{}", if self.ended { "" } else { " so far" }),
@@ -338,7 +338,7 @@ impl Screen for Discover {
         theme::header(r, t, s, &count, "Discover");
         self.draw_pills(r, t, s);
         if let Some(o) = self.cur.map(|c| &self.opts[c]) {
-            theme::draw_facts(r, t, s, theme::LEFT, PILLS_Y + 92.0, &format!("{} \u{b7} {}", o.source, kind_label(&o.kind)).to_uppercase(), INK3);
+            theme::draw_facts(r, t, s, theme::LEFT, PILLS_Y + 88.0, &format!("{} \u{b7} {}", o.source, kind_label(&o.kind)).to_uppercase(), INK3);
         }
         if !self.status.is_empty() {
             t.draw(r, REGULAR, px(theme::BODY, s), CONTENT_X * s, (GRID_Y + 40.0) * s, &self.status, theme::INK2);

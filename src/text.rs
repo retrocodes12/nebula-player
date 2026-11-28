@@ -42,6 +42,11 @@ pub struct Text {
     other: HashMap<(u16, u16, u16), Glyph>,
     pieces: HashMap<u64, Rc<Vec<Piece>>>,
     shaped: HashMap<u64, Rc<Shaped>>,
+    /// Lines already broken (`wrap`) and cut (`ellipsis`): both run for the same words every frame a screen is
+    /// drawn (every poster's caption, every stream row), and each measures the words over and over.
+    laid: HashMap<u64, Vec<String>>,
+    /// Glyphs rasterised since the program started (development: what a slow frame spent its time on).
+    pub made: u32,
     pixels: Vec<u8>,
     tex: u32,
     pen: (usize, usize),
@@ -53,6 +58,13 @@ pub struct Text {
 fn key(parts: (u32, u32, &str)) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     parts.hash(&mut h);
+    h.finish()
+}
+
+/// A layout's key: what is laid out, in which font and size, how wide, and how (`how` tells wrap and cut apart).
+fn layout_key(font: u8, px: u16, s: &str, max_w: f32, how: u32) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (font, px, s, max_w.to_bits(), how).hash(&mut h);
     h.finish()
 }
 
@@ -77,7 +89,7 @@ impl Text {
         ];
         let pixels = vec![0u8; ATLAS_W * ATLAS_H];
         let tex = r.texture(ATLAS_W as i32, ATLAS_H as i32, gl::ALPHA, Some(&pixels));
-        Text { fonts, fallback: Fallback::new(), glyphs: HashMap::new(), other: HashMap::new(), pieces: HashMap::new(), shaped: HashMap::new(), pixels, tex, pen: (1, 1), shelf: 0, dirty: None }
+        Text { fonts, fallback: Fallback::new(), glyphs: HashMap::new(), other: HashMap::new(), pieces: HashMap::new(), shaped: HashMap::new(), laid: HashMap::new(), made: 0, pixels, tex, pen: (1, 1), shelf: 0, dirty: None }
     }
 
     /// Puts a glyph's picture in the atlas and says where. A full atlas starts over:
@@ -117,6 +129,7 @@ impl Text {
         // A character no font has (a rare symbol) becomes a space, not a box.
         let ch_real = if f.lookup_glyph_index(ch) == 0 && !ch.is_whitespace() { ' ' } else { ch };
         let (m, bitmap) = f.rasterize(ch_real, px as f32);
+        self.made += 1;
         let uv = self.place(m.width, m.height, &bitmap);
         let g = Glyph { uv, w: m.width as f32, h: m.height as f32, dx: m.xmin as f32, top: (m.ymin + m.height as i32) as f32, adv: m.advance_width };
         self.glyphs.insert((font, px, ch), g);
@@ -271,8 +284,25 @@ impl Text {
         pen - x
     }
 
+    fn remember(&mut self, k: u64, lines: &[String]) {
+        if self.laid.len() > MAX_CACHED {
+            self.laid.clear();
+        }
+        self.laid.insert(k, lines.to_vec());
+    }
+
     /// Breaks `s` into at most `max_lines` lines no wider than `max_w`; the last one ends in an ellipsis when text is left over.
     pub fn wrap(&mut self, font: u8, px: u16, s: &str, max_w: f32, max_lines: usize) -> Vec<String> {
+        let k = layout_key(font, px, s, max_w, max_lines as u32);
+        if let Some(lines) = self.laid.get(&k) {
+            return lines.clone();
+        }
+        let lines = self.wrap_now(font, px, s, max_w, max_lines);
+        self.remember(k, &lines);
+        lines
+    }
+
+    fn wrap_now(&mut self, font: u8, px: u16, s: &str, max_w: f32, max_lines: usize) -> Vec<String> {
         // Writing without spaces (Chinese, Japanese, Thai) breaks between characters.
         let mut words: Vec<String> = Vec::new();
         for word in s.split_whitespace() {
@@ -312,13 +342,59 @@ impl Text {
 
     /// `s` cut to `max_w` with a trailing ellipsis (always, when `force`).
     pub fn ellipsis(&mut self, font: u8, px: u16, s: &str, max_w: f32, force: bool) -> String {
+        let k = layout_key(font, px, s, max_w, if force { u32::MAX } else { u32::MAX - 1 });
+        if let Some(cut) = self.laid.get(&k).and_then(|l| l.first()) {
+            return cut.clone();
+        }
+        let cut = self.cut(font, px, s, max_w, force);
+        self.remember(k, std::slice::from_ref(&cut));
+        cut
+    }
+
+    fn cut(&mut self, font: u8, px: u16, s: &str, max_w: f32, force: bool) -> String {
         if !force && self.width(font, px, s) <= max_w {
             return s.to_string();
         }
-        let mut out: String = s.to_string();
-        while !out.is_empty() && self.width(font, px, &format!("{}…", out.trim_end())) > max_w {
-            out.pop();
+        // The longest start of `s` that fits with the mark, found by halving (it took one character off at a time,
+        // measuring the whole line again each time: a long release name cost thousands of glyph look-ups a row).
+        let ends: Vec<usize> = s.char_indices().map(|(i, _)| i).skip(1).chain(std::iter::once(s.len())).collect();
+        let line = |n: usize| format!("{}…", if n == 0 { "" } else { s[..ends[n - 1]].trim_end() });
+        let n = longest(ends.len(), |n| self.width(font, px, &line(n)) <= max_w);
+        line(n)
+    }
+}
+
+/// The largest `n` in 0..=`most` for which `fits(n)` holds, `fits` holding for every smaller `n` too (0 is taken
+/// to fit: a lone mark is the shortest there is).
+fn longest(most: usize, mut fits: impl FnMut(usize) -> bool) -> usize {
+    let (mut lo, mut hi) = (0, most);
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
         }
-        format!("{}…", out.trim_end())
+    }
+    lo
+}
+
+#[cfg(test)]
+mod tests {
+    use super::longest;
+
+    #[test]
+    fn the_longest_start_that_fits_is_found_by_halving() {
+        for most in 0..40 {
+            for room in 0..45 {
+                let mut asked = 0;
+                let got = longest(most, |n| {
+                    asked += 1;
+                    n <= room
+                });
+                assert_eq!(got, most.min(room), "most {most}, room {room}");
+                assert!(asked <= 7, "{asked} measures for {most} characters");
+            }
+        }
     }
 }

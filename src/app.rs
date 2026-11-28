@@ -148,6 +148,16 @@ impl App {
         }
     }
 
+    /// What the frame is cleared to: Home's charcoal, black under other screens, nothing under a playing video.
+    pub fn ground(&self) -> [f32; 4] {
+        if self.see_through() {
+            return [0.0; 4];
+        }
+        let home = self.stack.is_empty() && !(self.hold && self.sv.now < HOLD_AT_MOST);
+        let c = if home { crate::home::BG } else { crate::render::BLACK };
+        [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]
+    }
+
     pub fn see_through(&self) -> bool {
         self.stack.last().is_some_and(|s| s.see_through())
     }

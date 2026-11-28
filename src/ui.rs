@@ -42,6 +42,20 @@ pub struct Services {
     pub frame: u64,
 }
 
+/// Lowers the calling thread's priority: work that can wait a moment (decoding pictures, cutting scrub tiles)
+/// gives way to the thread that draws the frames. On a TV's four cores, four picture decoders at the drawing
+/// thread's own priority took the CPU from it in a burst of posters, and a frame came late. Linux keeps the
+/// nice value per thread, so only the caller is lowered.
+pub fn background() {
+    extern "C" {
+        fn setpriority(which: std::ffi::c_int, who: u32, prio: std::ffi::c_int) -> std::ffi::c_int;
+    }
+    // PRIO_PROCESS with who 0: this thread.
+    unsafe {
+        setpriority(0, 0, 10);
+    }
+}
+
 pub enum Nav {
     Stay,
     Push(Box<dyn Screen>),

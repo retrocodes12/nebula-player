@@ -29,6 +29,8 @@ mod images;
 mod inner;
 mod keys;
 mod library;
+mod log;
+pub use log::log;
 mod luna;
 mod media;
 mod mylist;
@@ -79,14 +81,6 @@ use ui::{Button, Services};
 
 /// A line for the log: the terminal when there is one, and `log.txt` beside the
 /// program (on a television nothing else can be read afterwards).
-pub fn log(line: &str) {
-    use std::io::Write;
-    eprintln!("nebula-native: {line}");
-    let path = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("log.txt")));
-    if let Some(mut f) = path.and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()) {
-        let _ = writeln!(f, "{line}");
-    }
-}
 
 fn rss_mb() -> f64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
@@ -215,7 +209,7 @@ fn main() {
     let (mut bench, mut bench_on, mut hud) = (Bench::new(opts.moves), opts.bench, opts.hud);
     let (mut dirty, mut last_key, mut keys) = (true, 0, 0u32);
     let mut asked_who = false;
-    let mut marks = Marks::default();
+    let (mut marks, mut phases) = (Marks::default(), bench::phases::Phases::new());
     let mut ev = sdl::Event::new();
     let mut ptr = point::Pointer::default();
     let mut last = Instant::now();
@@ -392,8 +386,8 @@ fn main() {
             boot::start_load(&agent, &opts, tx);
             dirty = true;
         }
-        let moving = app.update(dt, now as f32);
-        let changed = app.pump(&mut r, &mut text);
+        let moving = phases.time(0, || app.update(dt, now as f32));
+        let changed = phases.time(1, || app.pump(&mut r, &mut text));
         let shot_due = shot.is_some() && if opts.bench { reported } else { now >= opts.shot_after };
         if dirty || changed || moving || hud || bench.wants_frames() || shot_due || shot_now.is_some() {
             let work0 = Instant::now();
@@ -401,8 +395,17 @@ fn main() {
             // A frame that meets new characters is painted twice: once to learn
             // them, once with them on the GPU. No frame ever shows text with holes.
             for _ in 0..3 {
-                r.begin_clear([0.0, 0.0, 0.0, if app.see_through() { 0.0 } else { 1.0 }]);
-                app.draw(&mut r, &mut text);
+                r.begin_clear(app.ground());
+                let made = text.made;
+                let ms = phases.time(2, || {
+                    let t = Instant::now();
+                    app.draw(&mut r, &mut text);
+                    t.elapsed().as_secs_f32() * 1000.0
+                });
+                phases.painted(r.painted / (r.w * r.h) as f64);
+                if ms > 30.0 && std::env::var_os("NEBULA_PHASES").is_some() {
+                    log(&format!("phases: a draw took {ms:.0} ms, {} new glyphs", text.made - made));
+                }
                 if hud {
                     let mut gaps: Vec<f32> = recent.iter().map(|g| g.0).collect();
                     gaps.sort_by(|a, b| a.total_cmp(b));

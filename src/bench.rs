@@ -1,5 +1,6 @@
 //! A scripted run of remote presses that records how evenly frames reach the
 //! screen, so a television can be measured without anyone holding the remote.
+pub mod phases;
 mod stutter;
 use crate::ui::Button as Key;
 use serde_json::{json, Value};

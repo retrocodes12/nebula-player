@@ -72,6 +72,9 @@ pub struct Renderer {
     pub h: f32,
     pub calls: u32,
     pub quads: u32,
+    /// Screen pixels painted this frame, the clear included (development: overdraw is what a TV's GPU feels first).
+    pub painted: f64,
+    measure: bool,
 }
 
 unsafe fn compile(kind: gl::Enum, src: &str) -> Result<u32, String> {
@@ -134,7 +137,7 @@ impl Renderer {
             gl::glBlendFunc(gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
             gl::glPixelStorei(gl::UNPACK_ALIGNMENT, 1);
             gl::glActiveTexture(gl::TEXTURE0);
-            let mut r = Renderer { verts: Vec::with_capacity(4096), vbo, u_res, tex: 0, white: 0, w: w as f32, h: h as f32, calls: 0, quads: 0 };
+            let mut r = Renderer { verts: Vec::with_capacity(4096), vbo, u_res, tex: 0, white: 0, w: w as f32, h: h as f32, calls: 0, quads: 0, painted: 0.0, measure: std::env::var_os("NEBULA_PHASES").is_some() };
             r.white = r.texture(1, 1, gl::RGB, Some(&[255, 255, 255]));
             r.tex = r.white;
             Ok(r)
@@ -178,6 +181,7 @@ impl Renderer {
     pub fn begin_clear(&mut self, rgba: [f32; 4]) {
         self.calls = 0;
         self.quads = 0;
+        self.painted = (self.w * self.h) as f64;
         unsafe {
             gl::glViewport(0, 0, self.w as i32, self.h as i32);
             gl::glUniform2f(self.u_res, self.w, self.h);
@@ -213,6 +217,11 @@ impl Renderer {
         }
         if self.verts.len() >= MAX_QUADS * 4 {
             self.flush();
+        }
+        if self.measure {
+            let (x0, x1) = (p.iter().map(|q| q[0]).fold(f32::MAX, f32::min).max(0.0), p.iter().map(|q| q[0]).fold(f32::MIN, f32::max).min(self.w));
+            let (y0, y1) = (p.iter().map(|q| q[1]).fold(f32::MAX, f32::min).max(0.0), p.iter().map(|q| q[1]).fold(f32::MIN, f32::max).min(self.h));
+            self.painted += ((x1 - x0).max(0.0) * (y1 - y0).max(0.0)) as f64;
         }
         let uvs = [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]];
         let loc = [[-half[0], -half[1]], [half[0], -half[1]], [half[0], half[1]], [-half[0], half[1]]];

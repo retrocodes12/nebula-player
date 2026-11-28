@@ -354,9 +354,13 @@ impl Screen for Streams {
     }
 
     fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
+        // The launch card covers the whole list: painting the list under it every frame doubled what a TV's GPU
+        // fills while the card's bar and spinner run.
+        if self.launching(sv) {
+            return self.paint_launch(r, t, sv);
+        }
         self.paint(r, t, sv);
         self.draw_link(r, t, sv.s);
-        self.paint_launch(r, t, sv);
     }
 
     fn pointed(&mut self, sv: &Services) -> bool {

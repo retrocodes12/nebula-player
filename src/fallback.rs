@@ -108,6 +108,8 @@ impl Fallback {
     fn loaded(&mut self, ix: usize) -> Option<&Loaded> {
         let slot = &mut self.slots.get_mut(ix)?.1;
         if let Slot::Unread(path) = slot {
+            let began = std::time::Instant::now();
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             // A font stays for the life of the program: its bytes are never given back.
             *slot = match std::fs::read(&*path).ok().map(|bytes| &*Box::leak(bytes.into_boxed_slice())) {
                 Some(data) => match (Face::from_slice(data, 0), FontRef::try_from_slice_and_index(data, 0)) {
@@ -119,6 +121,7 @@ impl Fallback {
                 },
                 None => Slot::Bad,
             };
+            crate::log(&format!("text: font {name} read in {} ms", began.elapsed().as_millis()));
         }
         match slot {
             Slot::Ready(font) => Some(font),

@@ -107,17 +107,28 @@ fn fake_cloud() -> Option<PathBuf> {
     std::env::var_os("NEBULA_FAKE_CLOUD").map(PathBuf::from)
 }
 
+/// This device's own choices, read from its file once and kept here: Settings asks for some every frame it draws,
+/// and a file read per frame on a TV's flash is time the frame does not have. This app is the file's only writer.
+static DEVICE: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
+
+fn with_device<T>(f: impl FnOnce(&mut Value) -> T) -> T {
+    let mut held = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
+    let v = held.get_or_insert_with(|| std::fs::read(data_dir().join("device.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).filter(Value::is_object).unwrap_or_else(|| json!({})));
+    f(v)
+}
+
 /// A choice that belongs to this device alone (never synced): "" when it was never made.
 pub fn device(key: &str) -> String {
-    let v: Value = std::fs::read(data_dir().join("device.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
-    v[key].as_str().unwrap_or("").to_string()
+    with_device(|v| v[key].as_str().unwrap_or("").to_string())
 }
 
 pub fn set_device(key: &str, value: &str) {
-    let mut v: Value = std::fs::read(data_dir().join("device.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
-    v[key] = json!(value);
+    let doc = with_device(|v| {
+        v[key] = json!(value);
+        v.to_string()
+    });
     let _ = std::fs::create_dir_all(data_dir());
-    let _ = std::fs::write(data_dir().join("device.json"), v.to_string());
+    let _ = std::fs::write(data_dir().join("device.json"), doc);
 }
 
 /// The add-ons switched off on this device (the account's list keeps them).

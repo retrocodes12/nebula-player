@@ -152,7 +152,10 @@ impl Seekr {
         }
         let (ask, asks) = channel();
         let (give, got) = channel();
-        std::thread::spawn(move || work(&key, &query, dur_ms, &asks, &give));
+        std::thread::spawn(move || {
+            crate::ui::background();
+            work(&key, &query, dur_ms, &asks, &give)
+        });
         Some(Seekr { ask, got, cues: Vec::new(), scale: 1.0, waiting: Vec::new(), tiles: HashMap::new(), asked: None })
     }
 

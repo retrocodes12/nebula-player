@@ -120,6 +120,7 @@ impl Pictures {
 }
 
 fn work(shared: Arc<Shared>, agent: ureq::Agent) {
+    crate::ui::background();
     loop {
         let job = {
             let mut q = shared.jobs.lock().unwrap();

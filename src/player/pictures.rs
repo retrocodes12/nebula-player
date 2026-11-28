@@ -31,6 +31,7 @@ impl Pictures {
         let t = track.clone();
         // One batch at a time, two pieces side by side: the stream itself is being read from the same server.
         std::thread::spawn(move || {
+            crate::ui::background();
             while let Ok(batch) = asks.recv() {
                 for pair in batch.chunks(2) {
                     let found: Vec<(usize, Option<pgs::Set>)> = std::thread::scope(|sc| {
