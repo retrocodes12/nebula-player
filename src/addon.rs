@@ -30,9 +30,6 @@ pub struct Item {
 pub struct Addon {
     pub base: String,
     pub name: String,
-    /// Its own picture, when the manifest names one (the Add-ons page reads its own list's).
-    #[allow(dead_code)]
-    pub logo: String,
     manifest: Value,
 }
 
@@ -170,7 +167,7 @@ pub fn kind_label(kind: &str) -> String {
 
 impl Addon {
     pub fn new(base: &str, manifest: Value) -> Addon {
-        Addon { base: base.to_string(), name: text(&manifest, "name"), logo: Some(text(&manifest, "logo")).filter(|l| l.starts_with("http")).unwrap_or_default(), manifest }
+        Addon { base: base.to_string(), name: text(&manifest, "name"), manifest }
     }
 
     /// Whether this add-on answers `resource` ("meta", "stream", "subtitles") for a title.

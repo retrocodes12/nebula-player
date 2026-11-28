@@ -54,35 +54,43 @@ impl Net {
 
     /// Fetches an address, or the stretch of it between two bytes.
     pub fn stretch(&self, url: &str, range: Option<(u64, u64)>) -> Option<(Vec<u8>, Option<f64>)> {
-        // A piece that does not come is asked for again for about twelve seconds: a drop in the line is ridden out.
-        for (attempt, wait) in [300u64, 600, 1000, 2000, 3000, 5000, 0].into_iter().enumerate() {
-            let asked = crate::images::with_retry(|| {
-                let mut req = self.agent.get(url);
-                if let Some((from, to)) = range {
-                    req = req.header("Range", format!("bytes={from}-{to}"));
-                }
-                for (k, v) in &self.headers {
-                    req = req.header(k.as_str(), v.as_str());
-                }
-                req.call()
-            });
-            if let Ok(mut resp) = asked {
-                if resp.status().is_success() {
-                    let date = resp.headers().get("date").and_then(|v| v.to_str().ok()).and_then(http_date);
-                    if let Ok(body) = resp.body_mut().with_config().limit(96 << 20).read_to_vec() {
-                        return Some((body, date));
+        self.ask(url, range, 1)
+    }
+
+    /// `rounds`: how many times the waits are gone through (a film waits twice for a piece). A server's plain no
+    /// ends it whatever is left: before, a film asked a second time for a piece its server had just refused.
+    fn ask(&self, url: &str, range: Option<(u64, u64)>, rounds: usize) -> Option<(Vec<u8>, Option<f64>)> {
+        for _ in 0..rounds {
+            // A piece that does not come is asked for again for about twelve seconds: a drop in the line is ridden out.
+            for (attempt, wait) in [300u64, 600, 1000, 2000, 3000, 5000, 0].into_iter().enumerate() {
+                let asked = crate::images::with_retry(|| {
+                    let mut req = self.agent.get(url);
+                    if let Some((from, to)) = range {
+                        req = req.header("Range", format!("bytes={from}-{to}"));
                     }
-                } else if matches!(resp.status().as_u16(), 401 | 403 | 404 | 410) {
-                    return None;
+                    for (k, v) in &self.headers {
+                        req = req.header(k.as_str(), v.as_str());
+                    }
+                    req.call()
+                });
+                if let Ok(mut resp) = asked {
+                    if resp.status().is_success() {
+                        let date = resp.headers().get("date").and_then(|v| v.to_str().ok()).and_then(http_date);
+                        if let Ok(body) = resp.body_mut().with_config().limit(96 << 20).read_to_vec() {
+                            return Some((body, date));
+                        }
+                    } else if matches!(resp.status().as_u16(), 401 | 403 | 404 | 410) {
+                        return None;
+                    }
                 }
+                if wait == 0 {
+                    break;
+                }
+                if attempt == 2 {
+                    crate::log("dash: a piece is slow to come, still asking");
+                }
+                std::thread::sleep(Duration::from_millis(wait));
             }
-            if wait == 0 {
-                break;
-            }
-            if attempt == 2 {
-                crate::log("dash: a piece is slow to come, still asking");
-            }
-            std::thread::sleep(Duration::from_millis(wait));
         }
         None
     }
@@ -123,7 +131,7 @@ impl Fetches {
         let (number, meter, since) = (seg.number, self.meter.clone(), self.since);
         std::thread::spawn(move || {
             let began = Instant::now();
-            let mut got = net.stretch(&url, range).or_else(|| if patient { net.stretch(&url, range) } else { None });
+            let mut got = net.ask(&url, range, if patient { 2 } else { 1 });
             if let (Some(s), Some((bytes, _))) = (&sealed, got.as_mut()) {
                 if !net.open(bytes, s) {
                     got = None;
@@ -172,5 +180,31 @@ impl Fetches {
     /// Forgets everything on its way (a jump: it belongs to another place).
     pub fn clear(&mut self) {
         self.going.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn a_refused_piece_is_asked_for_once_even_by_a_film() {
+        // A server that says no to everything, and counts how often it was asked.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/piece.m4s", listener.local_addr().unwrap());
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counted = hits.clone();
+        std::thread::spawn(move || {
+            for mut sock in listener.incoming().flatten() {
+                let _ = sock.read(&mut [0u8; 2048]);
+                counted.fetch_add(1, Ordering::Relaxed);
+                let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        assert!(Net::new(agent, Vec::new()).ask(&url, None, 2).is_none());
+        assert_eq!(hits.load(Ordering::Relaxed), 1, "a plain no is not asked about again");
     }
 }

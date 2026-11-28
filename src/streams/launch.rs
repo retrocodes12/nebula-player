@@ -24,11 +24,11 @@ pub(super) fn take_brief(id: &str) -> Option<String> {
     BRIEF.lock().unwrap_or_else(|e| e.into_inner()).take().and_then(|(url, of)| (of == id).then_some(url))
 }
 
+/// How many more streams are tried by themselves when the one picked turns out to be a stand-in clip (the web
+/// player's own count, where nothing else was chosen). Without it every row of the title was tried in turn.
+pub(super) const MOST_NEXT: usize = 5;
 /// How long the card says what it chose before the player opens.
 pub(super) const SAY_CHOSEN: f32 = 0.8;
-/// The beat between every add-on having answered and the pick. None: it was the web player's 0.7 s, a wait with
-/// nothing left to wait for (the pick is made from what is in), and playback is what the viewer is waiting for.
-pub(super) const AFTER_ALL: f32 = 0.0;
 
 impl Streams {
     /// The card is up: the pick is coming and the viewer has not taken over.

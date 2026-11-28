@@ -11,7 +11,6 @@ mod bench;
 mod boot;
 mod card;
 mod catalog;
-#[cfg_attr(not(target_arch = "arm"), allow(dead_code))]
 mod compat;
 mod dash;
 mod detail;

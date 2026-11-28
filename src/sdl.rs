@@ -1,6 +1,6 @@
 //! The handful of SDL2 calls this app needs, declared by hand so that no SDL
 //! development package is required to build.
-#![allow(non_snake_case, dead_code)]
+#![allow(non_snake_case)]
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
 pub const INIT_VIDEO: u32 = 0x20;
@@ -157,7 +157,6 @@ extern "C" {
     fn SDL_GL_SwapWindow(window: *mut c_void);
     fn SDL_PollEvent(event: *mut Event) -> c_int;
     fn SDL_WaitEventTimeout(event: *mut Event, timeout: c_int) -> c_int;
-    fn SDL_ShowCursor(toggle: c_int) -> c_int;
     fn SDL_GetWindowSize(window: *mut c_void, w: *mut c_int, h: *mut c_int);
 }
 

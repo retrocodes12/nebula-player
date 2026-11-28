@@ -77,7 +77,7 @@ pub struct Profiles {
 }
 
 impl Profiles {
-    pub fn new(_sv: &Services) -> Profiles {
+    pub fn new() -> Profiles {
         let (tx, rx) = channel();
         Profiles { at: 0, col: 0, typing: None, armed: None, note: (String::new(), 0.0), busy: false, rx, tx }
     }

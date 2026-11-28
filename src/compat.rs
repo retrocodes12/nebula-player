@@ -1,8 +1,12 @@
 //! The webOS toolchain links against glibc 2.12, which has no `getauxval` (it
 //! arrived in 2.16). Rust's runtime and the TLS library both call it, so the
 //! television build carries its own, read from /proc/self/auxv.
-use std::ffi::{c_char, c_int, c_ulong, c_void};
+#[cfg(any(target_arch = "arm", test))]
+use std::ffi::c_ulong;
+#[cfg(target_arch = "arm")]
+use std::ffi::{c_char, c_int, c_void};
 
+#[cfg(target_arch = "arm")]
 extern "C" {
     fn open(path: *const c_char, flags: c_int, ...) -> c_int;
     fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
@@ -10,6 +14,7 @@ extern "C" {
 }
 
 /// Finds `kind` in a raw auxiliary vector: pairs of machine words, ended by a zero key.
+#[cfg(any(target_arch = "arm", test))]
 pub fn find(auxv: &[u8], kind: c_ulong) -> c_ulong {
     let word = std::mem::size_of::<c_ulong>();
     for pair in auxv.chunks_exact(word * 2) {

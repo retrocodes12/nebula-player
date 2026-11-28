@@ -5,7 +5,7 @@ use crate::render::{Renderer, BLACK, WHITE};
 use crate::text::{Text, MONO, REGULAR};
 use crate::ui::{px, Button, Nav, Screen, Services, CONTENT_X, INK_DIM, INK_FAINT};
 use qrcode::{Color as Module, QrCode};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 enum Event {
@@ -17,6 +17,8 @@ enum Event {
 
 pub struct SignIn {
     rx: Receiver<Event>,
+    /// Held while the screen is open: the code stops being asked about when it closes.
+    _stop: Sender<()>,
     code: Option<String>,
     /// The code's QR picture: its width in modules and which are dark.
     qr: Option<(usize, Vec<bool>)>,
@@ -49,8 +51,12 @@ pub fn link_for(code: &str) -> String {
     format!("{SITE}/player/?link={code}")
 }
 
-fn start(agent: ureq::Agent) -> Receiver<Event> {
+/// Asks for a code, then asks every three seconds whether it was approved, for as long as the screen that shows it
+/// is open (it holds the other end of `stop`): before, a code left behind with Back went on being asked about until
+/// it ran out, and with no connection for good.
+fn start(agent: ureq::Agent) -> (Receiver<Event>, Sender<()>) {
     let (tx, rx) = channel();
+    let (stop, stopped) = channel::<()>();
     std::thread::spawn(move || {
         let Some(code) = account::tv_code(&agent) else {
             let _ = tx.send(Event::NoCode);
@@ -60,8 +66,7 @@ fn start(agent: ureq::Agent) -> Receiver<Event> {
         if tx.send(Event::Code(code)).is_err() {
             return;
         }
-        loop {
-            std::thread::sleep(Duration::from_secs(3));
+        while stopped.recv_timeout(Duration::from_secs(3)) == Err(RecvTimeoutError::Timeout) {
             let event = match account::tv_poll(&agent, &poll) {
                 Poll::Pending => continue,
                 Poll::Expired => Event::Expired,
@@ -74,12 +79,13 @@ fn start(agent: ureq::Agent) -> Receiver<Event> {
             return;
         }
     });
-    rx
+    (rx, stop)
 }
 
 impl SignIn {
     pub fn new(sv: &Services) -> SignIn {
-        SignIn { rx: start(sv.agent.clone()), code: None, qr: None, status: "Getting a code…".into(), expired: false, done_at: None }
+        let (rx, stop) = start(sv.agent.clone());
+        SignIn { rx, _stop: stop, code: None, qr: None, status: "Getting a code…".into(), expired: false, done_at: None }
     }
 }
 

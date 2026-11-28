@@ -166,7 +166,9 @@ impl PlayerScreen {
             crate::log(&format!("rescue: playing again at {}", super::clock(self.pos_ms)));
             self.rescue.pending = false;
         }
-        if self.started && self.rescue.tries > 0 && now - self.rescue.tried_at > HEALTHY && !self.rescuing(now) {
+        // Not while the error it gave up with is on screen: that forgot the giving up itself, and the whole round
+        // of tries began again from that very error (at once, and for good, when the line was what had gone).
+        if self.started && self.failed.is_none() && self.rescue.tries > 0 && now - self.rescue.tried_at > HEALTHY && !self.rescuing(now) {
             self.rescue.tries = 0;
         }
         match std::mem::take(&mut self.rescue.stage) {
@@ -201,7 +203,7 @@ impl PlayerScreen {
                         crate::log("rescue: no add-on answers (the connection is down?), waiting for it");
                         self.rescue.stage = Stage::Wait(now + 10.0, true);
                     } else {
-                        self.give_up("the connection did not come back", sv);
+                        self.give_up("the connection did not come back");
                     }
                 } else {
                     self.rescue.offline_since = None;
@@ -226,7 +228,7 @@ impl PlayerScreen {
                             self.reconnect(Some(np), sv);
                         }
                         // Nobody lists it now: the same address once more, as the web player does; past that, nothing is left.
-                        Choice::Nothing if other => self.give_up("no other stream of this title played", sv),
+                        Choice::Nothing if other => self.give_up("no other stream of this title played"),
                         Choice::Nothing => self.reconnect(None, sv),
                     }
                 }
@@ -327,10 +329,14 @@ impl PlayerScreen {
         (self.started, self.failed, self.opened, self.buffering) = (false, None, None, false);
     }
 
-    fn give_up(&mut self, why: &str, _sv: &Services) {
+    fn give_up(&mut self, why: &str) {
         crate::log(&format!("rescue: giving up ({why})"));
-        self.rescue.pending = false;
+        (self.rescue.pending, self.rescue.offline_since) = (false, None);
         self.rescue.tries = MOST;
+        // Given up is given up: the TV lets go of the stream, and nothing goes on being fetched for it (the engine's
+        // lanes asked a dead line again every two seconds for as long as the error stayed on screen).
+        self.player = Err(String::new());
+        (self.made, self.held, self.relayed) = (None, None, None);
         self.failed = Some(format!("the stream dropped and {why}"));
     }
 }

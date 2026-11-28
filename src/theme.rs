@@ -73,16 +73,6 @@ pub fn parse_hex(hex: &str) -> Option<Color> {
     Some([v(0)?, v(2)?, v(4)?, 255])
 }
 
-/// Words on the accent: black on a light one, white on a dark one.
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn on_accent() -> Color {
-    let [r, g, b, _] = accent();
-    if 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32 > 160.0 {
-        BLACK
-    } else {
-        WHITE
-    }
-}
 
 /// The facts line: parts, upper case, a middle dot between ("2014 · 2H 49M · IMDB 8.7"). Empty parts drop out.
 pub fn facts(parts: &[&str]) -> String {
@@ -231,10 +221,9 @@ mod tests {
         assert_eq!(parse_hex("red"), None);
         assert_eq!(parse_hex("#12345"), None);
         set_accent("#F2F2F7");
-        assert_eq!(on_accent(), BLACK);
+        assert_eq!(accent(), [242, 242, 247, 255]);
         set_accent("nonsense");
         assert_eq!(accent(), NEBULA_RED);
-        assert_eq!(on_accent(), WHITE);
         assert_eq!(facts(&["2014", "", "2h 49m", "IMDb 8.7"]), "2014 \u{b7} 2H 49M \u{b7} IMDB 8.7");
     }
 }

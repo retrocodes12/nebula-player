@@ -87,8 +87,7 @@ pub struct Streams {
     picked: bool,
     /// The add-ons asked, each with how many streams it gave once it answered (the launch card's chips).
     asked: Vec<(String, Option<usize>)>,
-    /// When every add-on had answered; the row the pick chose and when (the card says it for a moment).
-    done_at: Option<f32>,
+    /// The row the pick chose and when (the card says it for a moment).
     chosen: Option<(usize, f32)>,
     /// Opened by Shelf: the best stream is picked even when Settings says not to, and Back goes back to Shelf.
     shelf: bool,
@@ -117,7 +116,7 @@ impl Streams {
         let asked = sv.addons.iter().filter(|a| a.offers("stream", &watch.kind, &watch.id)).map(|a| (a.name.clone(), None)).collect();
         let mut pics = Pics::new(&sv.loader);
         pics.want(BACKDROP, &watch.back, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
-        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, chip_scroll: 0.0, notice: (String::new(), 0.0), title: Vec::new(), pics, opened: None, picked: false, asked, done_at: None, chosen: None, shelf: false, played: false, failed: Vec::new(), retry: false, order: Vec::new(), link: None }
+        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, chip_scroll: 0.0, notice: (String::new(), 0.0), title: Vec::new(), pics, opened: None, picked: false, asked, chosen: None, shelf: false, played: false, failed: Vec::new(), retry: false, order: Vec::new(), link: None }
     }
 
     /// The rows the chosen chip lets through, with their place in the whole list.
@@ -265,7 +264,7 @@ impl Screen for Streams {
         if let Some(url) = self.played.then(|| launch::take_brief(&self.watch.id)).flatten() {
             self.played = false;
             self.failed.push(url);
-            if !self.touched && !self.auto_mode(sv).is_empty() {
+            if !self.touched && !self.auto_mode(sv).is_empty() && self.failed.len() <= launch::MOST_NEXT {
                 self.chose_by_itself(self.auto_row(self.auto_mode(sv)), sv);
                 self.retry = self.chosen.is_some();
             }
@@ -293,8 +292,7 @@ impl Screen for Streams {
             crate::log("streams: playing the best stream by itself");
             return self.play_row(i, sv);
         }
-        let all_in = self.done && self.done_at.is_none_or(|d| sv.now - d >= launch::AFTER_ALL);
-        if mode.is_empty() || self.picked || self.touched || !(all_in || sv.now - opened >= crate::pick::wait(&sv.prefs)) {
+        if mode.is_empty() || self.picked || self.touched || !(self.done || sv.now - opened >= crate::pick::wait(&sv.prefs)) {
             return Nav::Stay;
         }
         self.picked = true;
@@ -315,7 +313,7 @@ impl Screen for Streams {
         while let Ok(reply) = self.rx.try_recv() {
             changed = true;
             match reply {
-                StreamReply::Done => (self.done, self.waiting, self.done_at) = (true, 0, self.done_at.or(Some(sv.now))),
+                StreamReply::Done => (self.done, self.waiting) = (true, 0),
                 StreamReply::From(addon, streams) => {
                     self.waiting = self.waiting.saturating_sub(1);
                     if let Some(a) = self.asked.iter_mut().find(|a| a.0 == addon && a.1.is_none()) {

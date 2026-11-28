@@ -217,7 +217,7 @@ impl Settings {
             Kind::Buffer => account::set_device("buffer", if account::device("buffer") == "off" { "auto" } else { "off" }),
             Kind::Addons => return Nav::Push(Box::new(Addons::new(sv))),
             Kind::Support => return Nav::Push(Box::new(crate::support::Support::new(sv))),
-            Kind::Manage => return Nav::Push(Box::new(crate::profiles::Profiles::new(sv))),
+            Kind::Manage => return Nav::Push(Box::new(crate::profiles::Profiles::new())),
             Kind::Party => return Nav::Push(Box::new(crate::party::join::Join::new(sv))),
             Kind::Track(svc) => return Nav::Push(Box::new(crate::track::connect::Connect::new(svc, sv))),
             Kind::Info => {}

@@ -1,5 +1,5 @@
 //! The OpenGL ES 2.0 calls the renderer uses, declared by hand.
-#![allow(non_snake_case, dead_code)]
+#![allow(non_snake_case)]
 use std::ffi::{c_char, c_void};
 
 pub type Enum = u32;
@@ -57,7 +57,6 @@ extern "C" {
     pub fn glBindAttribLocation(program: u32, index: u32, name: *const c_char);
     pub fn glLinkProgram(program: u32);
     pub fn glGetProgramiv(program: u32, pname: Enum, out: *mut i32);
-    pub fn glGetProgramInfoLog(program: u32, max: i32, len: *mut i32, log: *mut c_char);
     pub fn glUseProgram(program: u32);
     pub fn glGetUniformLocation(program: u32, name: *const c_char) -> i32;
     pub fn glUniform1i(loc: i32, v: i32);
@@ -78,7 +77,6 @@ extern "C" {
     pub fn glDrawElements(mode: Enum, count: i32, kind: Enum, indices: *const c_void);
     pub fn glReadPixels(x: i32, y: i32, w: i32, h: i32, format: Enum, kind: Enum, out: *mut c_void);
     pub fn glGetString(name: Enum) -> *const u8;
-    pub fn glGetError() -> Enum;
 }
 
 pub fn string(name: Enum) -> String {

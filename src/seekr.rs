@@ -247,6 +247,44 @@ fn lookup(agent: &ureq::Agent, key: &str, query: &str, dur_ms: i64) -> Option<An
     Some(answer)
 }
 
+/// A sheet that did not come is asked for again only by a scrub that needs it, and no sooner than this.
+const MISSED_FOR: Duration = Duration::from_secs(20);
+
+/// One sheet of pictures: not asked for yet, here, or it did not come (and when).
+enum Sheet {
+    Not,
+    Here(Vec<u8>),
+    Missed(std::time::Instant),
+}
+
+impl Sheet {
+    fn got(answer: Result<Vec<u8>, u16>) -> Sheet {
+        answer.map_or_else(|_| Sheet::Missed(std::time::Instant::now()), Sheet::Here)
+    }
+
+    fn here(&self) -> Option<&Vec<u8>> {
+        match self {
+            Sheet::Here(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    /// A scrub needs this sheet: is it to be fetched now?
+    fn due(&self) -> bool {
+        match self {
+            Sheet::Not => true,
+            Sheet::Here(_) => false,
+            Sheet::Missed(at) => at.elapsed() > MISSED_FOR,
+        }
+    }
+}
+
+/// The sheet to fetch ahead while nothing is asked: the nearest to the last wish that was never asked for. One that
+/// did not come is left alone here: it was asked for again five times a second for as long as the film played.
+fn next_ahead(sheets: &[Sheet], home: usize) -> Option<usize> {
+    (0..sheets.len()).filter(|s| matches!(sheets[*s], Sheet::Not)).min_by_key(|s| s.abs_diff(home))
+}
+
 /// The worker: the lookup, then sheets fetched nearest the wanted picture first, and pictures cut when asked.
 fn work(key: &str, query: &str, dur_ms: i64, asks: &Receiver<usize>, give: &Sender<Msg>) {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(10))).timeout_recv_body(Some(Duration::from_secs(30))).http_status_as_error(false).user_agent("Nebula").build().into();
@@ -254,7 +292,7 @@ fn work(key: &str, query: &str, dur_ms: i64, asks: &Receiver<usize>, give: &Send
     if give.send(Msg::Ready(cues.clone(), scale)).is_err() {
         return;
     }
-    let mut bytes: Vec<Option<Vec<u8>>> = vec![None; sheets.len()];
+    let mut bytes: Vec<Sheet> = sheets.iter().map(|_| Sheet::Not).collect();
     let mut open: Option<(usize, image::RgbImage)> = None;
     let mut home = 0usize;
     loop {
@@ -270,20 +308,19 @@ fn work(key: &str, query: &str, dur_ms: i64, asks: &Receiver<usize>, give: &Send
         };
         let Some(i) = want.filter(|i| *i < cues.len()) else {
             // Nothing asked: the next sheet nearest the last wish is fetched ahead.
-            let next = (0..sheets.len()).filter(|s| bytes[*s].is_none()).min_by_key(|s| s.abs_diff(home));
-            match next {
-                Some(s) => bytes[s] = get(&agent, &sheets[s], None).ok(),
+            match next_ahead(&bytes, home) {
+                Some(s) => bytes[s] = Sheet::got(get(&agent, &sheets[s], None)),
                 None => std::thread::sleep(Duration::from_millis(300)),
             }
             continue;
         };
         let sheet = cues[i].sheet;
         home = sheet;
-        if bytes[sheet].is_none() {
-            bytes[sheet] = get(&agent, &sheets[sheet], None).ok();
+        if bytes[sheet].due() {
+            bytes[sheet] = Sheet::got(get(&agent, &sheets[sheet], None));
         }
         if open.as_ref().map(|o| o.0) != Some(sheet) {
-            open = bytes[sheet].as_ref().and_then(|b| image::load_from_memory(b).ok()).map(|img| (sheet, img.to_rgb8()));
+            open = bytes[sheet].here().and_then(|b| image::load_from_memory(b).ok()).map(|img| (sheet, img.to_rgb8()));
         }
         let Some((_, img)) = &open else { continue };
         // The picture asked for, then the ones either side of it on the same sheet.
@@ -307,6 +344,21 @@ fn work(key: &str, query: &str, dur_ms: i64, asks: &Receiver<usize>, give: &Send
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sheet_that_did_not_come_is_not_fetched_ahead_again() {
+        let mut sheets = vec![Sheet::Not, Sheet::got(Err(404)), Sheet::got(Ok(vec![1])), Sheet::Not];
+        // The nearest never-asked sheet, past the missed one right beside the playhead.
+        assert_eq!(next_ahead(&sheets, 1), Some(0));
+        sheets[0] = Sheet::got(Err(0));
+        assert_eq!(next_ahead(&sheets, 1), Some(3));
+        sheets[3] = Sheet::got(Ok(vec![2]));
+        assert_eq!(next_ahead(&sheets, 1), None, "only missed sheets are left: nothing is asked");
+        // A scrub that needs a missed sheet asks once more, but not at once.
+        assert!(Sheet::Not.due() && !sheets[1].due() && !sheets[2].due());
+        assert!(Sheet::Missed(std::time::Instant::now() - MISSED_FOR - Duration::from_secs(1)).due());
+        assert!(sheets[2].here().is_some() && sheets[1].here().is_none());
+    }
 
     #[test]
     fn the_query_and_the_key_as_the_web_player_reads_them() {
