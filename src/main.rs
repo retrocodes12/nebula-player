@@ -16,6 +16,7 @@ mod compat;
 mod dash;
 mod detail;
 mod devrun;
+mod discover;
 mod fallback;
 mod fed;
 mod gl;
@@ -143,16 +144,7 @@ fn main() {
         return;
     }
     if let Some(url) = &opts.ahead {
-        let engine = ahead::Engine::start().expect("a loopback port");
-        let headers = std::env::var("NEBULA_RELAY_HEADER").ok().and_then(|h| h.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))).into_iter().collect();
-        let held = engine.open(url, headers, ahead::budget()).expect("an address that can be held");
-        println!("{}", held.url);
-        loop {
-            std::thread::sleep(Duration::from_secs(1));
-            if let Some(st) = held.stats() {
-                eprintln!("ahead: reading at {} MB, {} MB ahead, {} MB held, {:.1} Mb/s, {} lane(s)", st.pos >> 20, st.ahead >> 20, st.held >> 20, st.speed as f64 * 8.0 / 1e6, st.lanes);
-            }
-        }
+        devrun::ahead(url);
     }
     if let Some(url) = &opts.relay {
         devrun::relay(url);

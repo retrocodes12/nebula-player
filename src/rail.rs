@@ -1,11 +1,11 @@
-//! The rail on the left: Home, Search, My List, Guide, Add-ons, Settings. It opens,
+//! The rail on the left: Home, Search, Discover, My List, Guide, Add-ons, Settings. It opens,
 //! with names beside the icons, when the focus moves onto it.
 use crate::icons;
 use crate::render::{alpha, Color, Renderer, WHITE};
 use crate::text::{Text, MEDIUM};
 use crate::ui::{ease_unit, px, Button};
 
-pub const NAMES: [&str; 6] = ["Home", "Search", "My List", "Guide", "Add-ons", "Settings"];
+pub const NAMES: [&str; 7] = ["Home", "Search", "Discover", "My List", "Guide", "Add-ons", "Settings"];
 
 pub enum RailMove {
     Stay,
@@ -96,10 +96,11 @@ mod tests {
         assert_eq!(rail.focus, Some(1));
         assert!(matches!(rail.key(Button::Ok), RailMove::Open(1)));
         assert_eq!(rail.focus, None);
-        // The last entry (Settings, after Guide) stays put going down.
-        rail.focus = Some(5);
+        // The last entry (Settings) stays put going down.
+        rail.focus = Some(6);
         rail.key(Button::Down);
-        assert_eq!(rail.focus, Some(5));
+        assert_eq!(rail.focus, Some(6));
+        assert_eq!(NAMES[2], "Discover");
         assert!(matches!(rail.key(Button::Right), RailMove::Leave));
         rail.focus = Some(0);
         assert!(matches!(rail.key(Button::Ok), RailMove::Leave));

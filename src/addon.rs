@@ -213,6 +213,27 @@ impl Addon {
         }
         out
     }
+
+    /// The same catalogs with the genres each can be narrowed to (its `genres`, else its `genre` extra's
+    /// options, at most 60) and whether it hands out further pages (`skip`), for Discover.
+    pub fn discoverable(&self) -> Vec<(String, String, String, Vec<String>, bool)> {
+        let cats: Vec<&Value> = self.manifest.get("catalogs").and_then(Value::as_array).into_iter().flatten().collect();
+        let browsable = self.browsable();
+        cats.into_iter()
+            .filter(|c| browsable.iter().any(|(k, i, _)| *k == text(c, "type") && *i == text(c, "id")) && !text(c, "id").is_empty())
+            .map(|c| {
+                let extra = c.get("extra").and_then(Value::as_array);
+                let mut genres = strings(c, "genres");
+                if genres.is_empty() {
+                    genres = extra.into_iter().flatten().find(|e| e.get("name").and_then(Value::as_str) == Some("genre")).map(|e| strings(e, "options")).unwrap_or_default();
+                }
+                genres.truncate(60);
+                let skip = extra.is_some_and(|a| a.iter().any(|e| e.get("name").and_then(Value::as_str) == Some("skip")))
+                    || c.get("extraSupported").and_then(Value::as_array).is_some_and(|a| a.iter().any(|e| e.as_str() == Some("skip")));
+                (text(c, "type"), text(c, "id"), text(c, "name"), genres, skip)
+            })
+            .collect()
+    }
 }
 
 /// `text` as it may appear inside a web address.

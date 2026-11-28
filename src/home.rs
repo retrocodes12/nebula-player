@@ -208,9 +208,10 @@ impl Home {
             self.busy = true;
             return match self.rail.key(b) {
                 RailMove::Open(1) => Nav::Push(Box::new(Search::new(sv))),
-                RailMove::Open(2) => Nav::Push(Box::new(Library::new(sv))),
-                RailMove::Open(3) => Nav::Push(Box::new(crate::guide::Guide::new(sv))),
-                RailMove::Open(4) => Nav::Push(Box::new(crate::addons::Addons::new(sv))),
+                RailMove::Open(2) => Nav::Push(Box::new(crate::discover::Discover::new(sv))),
+                RailMove::Open(3) => Nav::Push(Box::new(Library::new(sv))),
+                RailMove::Open(4) => Nav::Push(Box::new(crate::guide::Guide::new(sv))),
+                RailMove::Open(5) => Nav::Push(Box::new(crate::addons::Addons::new(sv))),
                 RailMove::Open(_) => Nav::Push(Box::new(Settings::new(sv))),
                 _ => Nav::Stay,
             };

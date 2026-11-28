@@ -8,7 +8,8 @@ import http.server, json, sys, urllib.parse
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8870
 MANIFEST = {"id": "dev.nebula.fixture", "version": "1.1.0", "name": "Fixture Streams", "resources": ["stream", "subtitles", "catalog"],
-            "types": ["movie", "series", "tv"], "idPrefixes": ["tt", "fx"], "catalogs": [{"type": "tv", "id": "fixture.events", "name": "Events"}], "logo": "https://play.rifflehq.in/site/icon.png",
+            "types": ["movie", "series", "tv"], "idPrefixes": ["tt", "fx"], "catalogs": [{"type": "tv", "id": "fixture.events", "name": "Events"},
+            {"type": "movie", "id": "fixture.films", "name": "Fixture Films", "extra": [{"name": "genre", "options": ["Action", "Science Fiction", "Drama"]}, {"name": "skip"}]}], "logo": "https://play.rifflehq.in/site/icon.png",
             "behaviorHints": {"configurable": True}}
 CLIP = "https://play.rifflehq.in/site/promo.mp4"
 
@@ -34,6 +35,17 @@ def events():
     return {"metas": [{"id": "fx0", "type": "tv", "name": "Fixture News", "genre": "News", "isLive": True, "releaseInfo": "LIVE", "poster": "https://play.rifflehq.in/site/icon.png"},
         ev(1, "City v United", "Football", -40), ev(2, "Rovers v Albion", "Football", -10), ev(3, "Late Kick-off", "Football", 90),
         ev(4, "Semi-final", "Tennis", 20), ev(5, "Final", "Tennis", 200)]}
+
+FILMS = [("Action", 30), ("Science Fiction", 25), ("Drama", 7)]
+
+def films(extra):
+    """A catalog Discover can narrow by genre and walk page by page (20 a page, as many add-ons send)."""
+    args = dict(p.split("=", 1) for p in extra.split("&") if "=" in p)
+    genre, skip = args.get("genre"), int(args.get("skip", "0") or 0)
+    every = [{"id": "tt99%05d" % (g * 1000 + i), "type": "movie", "name": "%s Film %d" % (name, i + 1), "genres": [name], "releaseInfo": "2026",
+              "poster": "https://play.rifflehq.in/site/icon.png"} for g, (name, n) in enumerate(FILMS) for i in range(n)]
+    chosen = [m for m in every if genre is None or genre in m["genres"]]
+    return {"metas": chosen[skip:skip + 20]}
 
 def subtitles():
     base = "http://127.0.0.1:%d/sub/" % PORT
@@ -68,7 +80,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if path.startswith("/sub/"):
             data, kind = sub_file(path[5:]), "text/plain; charset=utf-8"
         else:
-            body = MANIFEST if path.startswith("/manifest.json") else streams(path.split("/")[-1][:-5]) if path.startswith("/stream/") else subtitles() if path.startswith("/subtitles/") else events() if path.startswith("/catalog/tv/fixture.events") else None
+            body = MANIFEST if path.startswith("/manifest.json") else streams(path.split("/")[-1][:-5]) if path.startswith("/stream/") else subtitles() if path.startswith("/subtitles/") else events() if path.startswith("/catalog/tv/fixture.events") else films(path[len("/catalog/movie/fixture.films"):].strip("/")[:-5] if path != "/catalog/movie/fixture.films.json" else "") if path.startswith("/catalog/movie/fixture.films") else None
             data = json.dumps(body).encode() if body else None
         self.send_response(200 if data else 404)
         data = data or b'{"err": "not found"}'

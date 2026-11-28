@@ -26,10 +26,13 @@ const SETTINGS: &[Shape] = &[
     Line(17.9, 6.1, 19.2, 4.8),
 ];
 
+/// A compass: Discover.
+const DISCOVER: &[Shape] = &[Ring(2.0, 2.0, 20.0, 20.0, 10.0), Line(16.24, 7.76, 14.12, 14.12), Line(14.12, 14.12, 7.76, 16.24), Line(7.76, 16.24, 9.88, 9.88), Line(9.88, 9.88, 16.24, 7.76)];
+
 /// A screen with a time line across it: the guide.
 const GUIDE: &[Shape] = &[Ring(2.0, 4.0, 20.0, 16.0, 3.0), Line(2.0, 9.0, 22.0, 9.0), Line(9.0, 9.0, 9.0, 20.0), Line(12.0, 14.5, 18.0, 14.5)];
 
-pub const RAIL: [&[Shape]; 6] = [HOME, SEARCH, LIBRARY, GUIDE, ADDONS, SETTINGS];
+pub const RAIL: [&[Shape]; 7] = [HOME, SEARCH, DISCOVER, LIBRARY, GUIDE, ADDONS, SETTINGS];
 
 /// Draws an icon centred on (cx, cy); `u` = pixels per grid unit.
 pub fn draw(r: &mut Renderer, icon: &[Shape], cx: f32, cy: f32, u: f32, c: Color) {
