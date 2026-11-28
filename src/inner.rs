@@ -19,13 +19,20 @@ pub struct Source {
     pub agent: ureq::Agent,
     pub url: String,
     pub headers: Vec<(String, String)>,
+    /// The add-on's own address when `url` is where it led: asked again should `url` stop answering (a debrid
+    /// link's target runs out; the add-on's address looks it up afresh).
+    pub first: Option<String>,
 }
 
 impl Source {
     /// Bytes [from, to) of the file.
     pub fn read(&self, from: u64, to: u64) -> Option<Vec<u8>> {
+        self.read_at(&self.url, from, to).or_else(|| self.first.as_deref().and_then(|first| self.read_at(first, from, to)))
+    }
+
+    fn read_at(&self, url: &str, from: u64, to: u64) -> Option<Vec<u8>> {
         let ask = || {
-            let mut req = self.agent.get(&self.url).header("Range", &format!("bytes={from}-{}", to.saturating_sub(1)));
+            let mut req = self.agent.get(url).header("Range", &format!("bytes={from}-{}", to.saturating_sub(1)));
             for (k, v) in &self.headers {
                 req = req.header(k.as_str(), v.as_str());
             }
@@ -94,8 +101,8 @@ pub fn index(src: &Source) -> Option<Index> {
 }
 
 /// Starts reading `url`'s index in the background.
-pub fn start(agent: ureq::Agent, url: &str, headers: Vec<(String, String)>) -> (Arc<Source>, Receiver<Index>) {
-    let src = Arc::new(Source { agent, url: url.to_string(), headers });
+pub fn start(agent: ureq::Agent, url: &str, first: Option<String>, headers: Vec<(String, String)>) -> (Arc<Source>, Receiver<Index>) {
+    let src = Arc::new(Source { agent, url: url.to_string(), headers, first: first.filter(|f| f != url) });
     let (tx, rx) = channel();
     let s = src.clone();
     std::thread::spawn(move || {

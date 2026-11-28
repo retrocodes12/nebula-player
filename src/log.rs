@@ -8,7 +8,9 @@ pub fn log(line: &str) {
     let mut held = FILE.lock().unwrap_or_else(|e| e.into_inner());
     if held.is_none() {
         let path = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("log.txt")));
-        *held = path.and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
+        // The log holds one session: a television has no other way to empty it, and nothing in it should outlive its
+        // use. Started afresh at the first line (deleting it at start lost every line written before that).
+        *held = path.and_then(|p| std::fs::OpenOptions::new().create(true).write(true).truncate(true).open(p).ok());
     }
     if let Some(f) = held.as_mut() {
         let _ = writeln!(f, "{line}");

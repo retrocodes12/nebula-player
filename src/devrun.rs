@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 /// `--inner <address>`: reads a file's own index and its first text track's lines, and prints them.
 pub fn inner(url: &str) -> ! {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).build().into();
-    let src = std::sync::Arc::new(crate::inner::Source { agent, url: url.to_string(), headers: Vec::new() });
+    let src = std::sync::Arc::new(crate::inner::Source { agent, url: url.to_string(), headers: Vec::new(), first: None });
     let Some(ix) = crate::inner::index(&src) else {
         eprintln!("inner: no index");
         std::process::exit(1)

@@ -318,7 +318,11 @@ impl Feeder {
                 pipe::ERROR_NUMBER | pipe::ERROR_TEXT => {
                     crate::log(&format!("fed: the TV's player reports an error: {num} {}", text.chars().take(200).collect::<String>()));
                     if !self.ever_shown {
-                        remember_refusal();
+                        // Only the refusal his LG gives every load ("601 Resource Allocation Error") is kept on the TV: one
+                        // stream that cannot play must not turn the frame-fed way off where it works.
+                        if num == 601 || text.contains("601") || text.to_lowercase().contains("resource allocation") {
+                            remember_refusal();
+                        }
                         self.fail("The TV's player could not play this stream");
                     }
                 }

@@ -319,6 +319,8 @@ impl Screen for Discover {
                     } else {
                         self.grid.append(fresh);
                     }
+                    // A page that does not reach past the screen: the next is asked for now, not at the first move.
+                    self.more(sv);
                 }
             }
             changed = true;

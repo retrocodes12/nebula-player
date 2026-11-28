@@ -41,11 +41,12 @@ impl Own {
         me
     }
 
-    /// Starts reading a plain file's index (not a playlist, not a stream put together here).
-    fn begin(&mut self, agent: &ureq::Agent, url: &str, headers: &[(String, String)]) {
+    /// Starts reading a plain file's index (not a playlist, not a stream put together here) at `url`, or at `first`
+    /// (the add-on's address) should `url`, where it led, stop answering.
+    fn begin(&mut self, agent: &ureq::Agent, url: &str, first: &str, headers: &[(String, String)]) {
         let plain = (url.starts_with("http://") || url.starts_with("https://")) && !crate::dash::is_dash(url) && !url.split(['?', '#']).next().unwrap_or("").to_lowercase().ends_with(".m3u8");
         if plain {
-            let (src, rx) = inner::start(agent.clone(), url, headers.to_vec());
+            let (src, rx) = inner::start(agent.clone(), url, Some(first.to_string()), headers.to_vec());
             (self.src, self.rx) = (Some(src), Some(rx));
         }
     }
@@ -77,7 +78,7 @@ impl PlayerScreen {
                 self.own.wait = None;
                 // From where the link led (the engine already followed its redirects), not the add-on's address again.
                 let url = self.held.as_ref().and_then(|h| h.resolved()).unwrap_or_else(|| self.play.url.clone());
-                self.own.begin(&sv.agent, &url, &self.play.headers);
+                self.own.begin(&sv.agent, &url, &self.play.url, &self.play.headers);
             }
             _ => {}
         }

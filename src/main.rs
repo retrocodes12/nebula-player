@@ -121,10 +121,6 @@ fn main() {
     let opts = opts::parse_args();
     account::set_read_only(opts.readonly);
     fed::set_joined(opts.joined);
-    // The log holds one session: a television has no other way to empty it, and nothing in it should outlive its use.
-    if let Some(p) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("log.txt"))) {
-        let _ = std::fs::remove_file(p);
-    }
     if let Some(spec) = &opts.note {
         // A development check of the save path: "kind:id:pos:dur" is noted for the signed-in account, then the program ends.
         let part: Vec<&str> = spec.rsplitn(3, ':').collect();
