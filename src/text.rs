@@ -22,10 +22,13 @@ pub const MONO_WIDE: u8 = 5;
 /// The og's title-page kicker: SemiBold opened up (letter-spacing 0.22em), upper case.
 pub const KICKER: u8 = 6;
 
+/// The og's group labels (Settings' "YOU", "WATCH"): SemiBold opened up a little (0.08em), upper case.
+pub const LABEL: u8 = 7;
+
 /// Each style's face (index into the loaded fonts) and its letter-spacing in em. The interface's own
 /// letter-spacing is the og's body (-0.011em); mono is set as it comes.
-const FACE: [usize; 7] = [0, 1, 2, 3, 4, 3, 2];
-const TRACK: [f32; 7] = [-0.011, -0.011, -0.011, 0.0, -0.03, 0.14, 0.22];
+const FACE: [usize; 8] = [0, 1, 2, 3, 4, 3, 2, 2];
+const TRACK: [f32; 8] = [-0.011, -0.011, -0.011, 0.0, -0.03, 0.14, 0.22, 0.08];
 
 const ATLAS_W: usize = 1024;
 const ATLAS_H: usize = 2048;

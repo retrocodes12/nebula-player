@@ -33,6 +33,11 @@ pub struct Grid {
     glide: f32,
     target: f32,
     pics: Pics,
+    /// The grid is part of a page that scrolls with it: the lit row is brought up only as far as needed for it to
+    /// show whole above this line (the og's scrolling into view), not to the grid's top.
+    pub page_foot: Option<f32>,
+    /// Columns this far apart (a grid as wide as the og's 1728 px spreads its cards).
+    pitch_x: f32,
 }
 
 /// Where the focus goes from cell `at` in a grid of `len` cells and `cols` columns; None = it leaves the grid.
@@ -51,7 +56,43 @@ pub fn step(at: usize, len: usize, cols: usize, b: Button) -> Option<usize> {
 
 impl Grid {
     pub fn new(loader: &Loader, cols: usize, x0: f32, y0: f32) -> Grid {
-        Grid { cells: Vec::new(), cols, x0, y0, focus: 0, lit: 0.0, scroll: 0.0, glide: 0.0, target: 0.0, pics: Pics::new(loader) }
+        Grid { cells: Vec::new(), cols, x0, y0, focus: 0, lit: 0.0, scroll: 0.0, glide: 0.0, target: 0.0, pics: Pics::new(loader), page_foot: None, pitch_x: PITCH_X }
+    }
+
+    /// A grid `width` wide (its cards spread to fill it) on a page that scrolls with it.
+    pub fn on_page(mut self, width: f32, foot: f32) -> Grid {
+        self.pitch_x = if self.cols > 1 { (width - CARD_W) / (self.cols - 1) as f32 } else { PITCH_X };
+        self.page_foot = Some(foot);
+        self
+    }
+
+    /// How far the grid (and the page around it) has scrolled.
+    pub fn scroll(&self) -> f32 {
+        self.scroll
+    }
+
+    /// The focus left the grid for the page above it: the page goes back to its top.
+    pub fn rest(&mut self) {
+        self.target = 0.0;
+    }
+
+    /// The focus comes into the grid (from above): the page brings its lit row into sight.
+    pub fn enter(&mut self) {
+        self.lit = 0.0;
+        self.aim();
+    }
+
+    /// Where the grid starts on its page.
+    pub fn place(&mut self, y0: f32) {
+        self.y0 = y0;
+    }
+
+    fn aim(&mut self) {
+        let row = (self.focus / self.cols) as f32;
+        self.target = match self.page_foot {
+            Some(foot) => (self.y0 + row * PITCH_Y + CARD_H + 80.0 - foot).max(0.0),
+            None => row * PITCH_Y,
+        };
     }
 
     pub fn set(&mut self, r: &mut Renderer, loader: &Loader, items: Vec<Item>) {
@@ -94,7 +135,7 @@ impl Grid {
             Some(to) => {
                 if to != self.focus {
                     (self.focus, self.lit) = (to, 0.0);
-                    self.target = (to / self.cols) as f32 * PITCH_Y;
+                    self.aim();
                 }
                 Move::Stay
             }
@@ -130,7 +171,7 @@ impl Grid {
     pub fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
         let s = sv.s;
         for (i, (item, label)) in self.cells.iter_mut().enumerate() {
-            let x = self.x0 + (i % self.cols) as f32 * PITCH_X;
+            let x = self.x0 + (i % self.cols) as f32 * self.pitch_x;
             let y = self.y0 + (i / self.cols) as f32 * PITCH_Y - self.scroll;
             if y > 1080.0 + PITCH_Y || y + PITCH_Y < -PITCH_Y {
                 continue;

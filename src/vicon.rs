@@ -45,6 +45,19 @@ pub const CHAPTERS: Icon = Icon { name: "chapters", stroke: 1.9, parts: &[Path("
 pub const REFRESH: Icon = Icon { name: "refresh", stroke: 2.0, parts: &[Path("M20 12a8 8 0 1 1-2.34-5.66", false), Path("M20 4v5h-5", false)] };
 /// A link that opens outside (`.slink svg`).
 pub const OPEN: Icon = Icon { name: "open", stroke: 2.0, parts: &[Path("M14 4h6v6", false), Path("M20 4l-9 9", false), Path("M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5", false)] };
+/// Settings' menu (the og's `.con-item` icons).
+pub const PROFILE: Icon = Icon { name: "s-profile", stroke: 2.0, parts: &[Circle(12.0, 8.0, 4.0, false), Path("M4 21c0-4 3.6-7 8-7s8 3 8 7", false)] };
+pub const PARTY_SET: Icon = Icon { name: "s-party", stroke: 2.0, parts: &[Circle(9.0, 8.0, 3.2, false), Path("M2.5 20c0-3.3 2.9-6 6.5-6s6.5 2.7 6.5 6", false), Path("M16 4.6a3.2 3.2 0 0 1 0 6.4M17.5 14.4c2.4.6 4 2.5 4 5.6", false)] };
+pub const PLAYBACK: Icon = Icon { name: "s-playback", stroke: 2.0, parts: &[Circle(12.0, 12.0, 9.0, false), Path("M10 8.5v7l6-3.5-6-3.5Z", false)] };
+pub const STREAMS_SET: Icon = Icon { name: "s-streams", stroke: 2.0, parts: &[Path("M4 7h16M4 12h16M4 17h10", false), Circle(18.5, 17.0, 2.0, false)] };
+pub const ABOUT: Icon = Icon { name: "s-about", stroke: 2.0, parts: &[Circle(12.0, 12.0, 9.0, false), Path("M12 11v5M12 8h.01", false)] };
+pub const DEVICE: Icon = Icon { name: "s-device", stroke: 2.0, parts: &[Rect(3.0, 4.0, 18.0, 12.0, 2.0, false), Path("M8 20h8M12 16v4", false)] };
+pub const SYNCED: Icon = Icon { name: "s-synced", stroke: 2.0, parts: &[Path("M20 11a8 8 0 0 0-14.3-4.3L4 9", false), Path("M4 4v5h5", false), Path("M4 13a8 8 0 0 0 14.3 4.3L20 15", false), Path("M20 20v-5h-5", false)] };
+pub const CHEVRON: Icon = Icon { name: "chev", stroke: 2.0, parts: &[Path("M9 5l7 7-7 7", false)] };
+/// The add-on rows' handle, Configure's gear and remove's cross (the og's `.addon-grip`, `.addon-cfg`, `.addon-del`).
+pub const GRIP: Icon = Icon { name: "grip", stroke: 0.0, parts: &[Circle(9.0, 6.0, 1.6, true), Circle(15.0, 6.0, 1.6, true), Circle(9.0, 12.0, 1.6, true), Circle(15.0, 12.0, 1.6, true), Circle(9.0, 18.0, 1.6, true), Circle(15.0, 18.0, 1.6, true)] };
+pub const GEAR: Icon = Icon { name: "gear", stroke: 2.0, parts: &[Path("M4 7h10M18 7h2M4 17h4M12 17h8", false), Circle(16.0, 7.0, 2.0, false), Circle(10.0, 17.0, 2.0, false)] };
+pub const CLOSE: Icon = Icon { name: "close", stroke: 2.4, parts: &[Path("M6 6l12 12M18 6L6 18", false)] };
 /// A rating star (`.det-rate .star`).
 pub const STAR: Icon = Icon { name: "star", stroke: 0.0, parts: &[Path("M12 2.6l2.94 5.96 6.58.96-4.76 4.64 1.12 6.55L12 17.62l-5.88 3.09 1.12-6.55L2.48 9.52l6.58-.96z", true)] };
 /// A profile's lock (`.who-lk`).

@@ -17,7 +17,7 @@ const DESC_W: f32 = 728.0;
 const GREEN: Color = [48, 209, 88, 255];
 
 /// "2022-06-23" → "Jun 23, 2022" (the og's episode dates); anything else as it is.
-pub(super) fn date_words(d: &str) -> String {
+pub fn date_words(d: &str) -> String {
     const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let p: Vec<&str> = d.split('-').collect();
     match (p.first().and_then(|y| y.parse::<u32>().ok()), p.get(1).and_then(|m| m.parse::<usize>().ok()), p.get(2).and_then(|x| x.parse::<u32>().ok())) {

@@ -2,6 +2,7 @@
 //! the title over it, what it is, Play and My List, its genres and cast, and
 //! for a series its seasons and episodes below.
 mod look;
+pub use look::date_words;
 mod pointer;
 pub mod trailer;
 

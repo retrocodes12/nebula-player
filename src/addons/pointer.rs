@@ -15,7 +15,7 @@ impl Addons {
             Mode::Type { keys, .. } => keys.point(id),
             Mode::List if crate::point::zone(id) == BODY => {
                 let row = crate::point::n(id) as usize;
-                if row == 0 || row > self.entries.len() || row == self.row {
+                if row < super::FIRST || row >= super::FIRST + self.entries.len() || row == self.row {
                     return false;
                 }
                 (self.row, self.col, self.held) = (row, 0, true);
@@ -23,12 +23,7 @@ impl Addons {
             }
             Mode::List if crate::point::zone(id) == ROW => {
                 let (row, col) = crate::point::unpair(crate::point::n(id));
-                let cols = match self.entries.get(row.wrapping_sub(1)) {
-                    _ if row == 0 => super::TOP.len() + 1,
-                    Some(e) if self.configurable.contains(&e.url) => 5,
-                    _ => 4,
-                };
-                if row > self.entries.len() || col >= cols || (row, col) == (self.row, self.col) {
+                if row >= super::FIRST + self.entries.len() || col >= self.cols(row) || (row, col) == (self.row, self.col) {
                     return false;
                 }
                 (self.row, self.col, self.held) = (row, col, true);

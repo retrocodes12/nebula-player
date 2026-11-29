@@ -24,7 +24,6 @@ mod glyph;
 mod grid;
 mod guide;
 mod home;
-mod icons;
 mod images;
 mod inner;
 mod keys;

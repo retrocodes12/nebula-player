@@ -19,10 +19,22 @@ use serde_json::Value;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Duration;
 
-const TOP: [&str; 3] = ["Add via phone", "Type an address", "Play an address"];
-const ROW_Y: f32 = 330.0;
-const ROW_H: f32 = 96.0;
-const ROW_GAP: f32 = 8.0;
+/// The page's rows above the list (the og's three panels): the address field, Add via phone and Add typed URL,
+/// Play a URL, the account's buttons, the watch party's; the add-ons follow from `FIRST`.
+pub(super) const FIRST: usize = 5;
+/// An add-on's row (`.addon` on a TV: 108 tall, 16 apart), and where the first one is on the page.
+const ROW_H: f32 = 108.0;
+const ROW_GAP: f32 = 16.0;
+const ROW_Y: f32 = 1016.0;
+
+/// What an add-on's row offers, left to right (`.addon-grip`, `.addon-cfg`, `.addon-tog`, `.addon-del`).
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Ctl {
+    Grip,
+    Configure,
+    Toggle,
+    Remove,
+}
 /// A phone has this long to send an add-on after the code is shown.
 const PAIR_SECS: f32 = 180.0;
 /// Choosing settings takes longer than pasting a link.
@@ -73,13 +85,15 @@ pub struct Addons {
     swapping: Option<String>,
     /// The pointer gave the focus to a row: the list stays where it is.
     held: bool,
+    /// The row under the remote was lifted by its grip: Up and Down move it, OK or Back puts it down.
+    lifted: bool,
 }
 
 impl Addons {
     pub fn new(sv: &Services) -> Addons {
         let (tx, rx) = channel();
         let (cfg_tx, cfg_rx) = channel();
-        let me = Addons { entries: Vec::new(), rx, tx, busy: true, note: (String::new(), 0.0), row: 0, col: 0, armed: None, changed: false, loaded: false, mode: Mode::List, logos: Pics::new(&sv.loader), scroll: 0.0, glide: 0.0, signed_in: account::load_creds().map(|c| c.name), configurable: Vec::new(), cfg_rx, cfg_tx, swapping: None, held: false };
+        let me = Addons { entries: Vec::new(), rx, tx, busy: true, note: (String::new(), 0.0), row: 0, col: 0, armed: None, changed: false, loaded: false, mode: Mode::List, logos: Pics::new(&sv.loader), scroll: 0.0, glide: 0.0, signed_in: account::load_creds().map(|c| c.name), configurable: Vec::new(), cfg_rx, cfg_tx, swapping: None, held: false, lifted: false };
         let (agent, tx) = (sv.agent.clone(), me.tx.clone());
         std::thread::spawn(move || {
             let _ = tx.send(addonlist::load(&agent));
@@ -159,52 +173,105 @@ impl Addons {
         }
     }
 
+    /// An add-on row's controls.
+    pub(super) fn ctls(&self, e: &Entry) -> Vec<Ctl> {
+        let mut v = vec![Ctl::Grip];
+        if self.configurable.contains(&e.url) {
+            v.push(Ctl::Configure);
+        }
+        v.extend([Ctl::Toggle, Ctl::Remove]);
+        v
+    }
+
+    /// How many things the remote can be on in row `row`.
+    pub(super) fn cols(&self, row: usize) -> usize {
+        match row {
+            0 | 2 => 1,
+            1 | 4 => 2,
+            3 => if self.signed_in.is_some() { 2 } else { 1 },
+            _ => self.entries.get(row - FIRST).map_or(0, |e| self.ctls(e).len()),
+        }
+    }
+
+    /// Where row `row` is on the page and how tall (for scrolling it into sight).
+    fn row_box(&self, row: usize) -> (f32, f32) {
+        match row {
+            0 => (219.0, 56.0),
+            1 => (292.0, 53.0),
+            2 => (373.0, 40.0),
+            3 => (596.0, 53.0),
+            4 => (767.0, 56.0),
+            r => (ROW_Y + (r - FIRST) as f32 * (ROW_H + ROW_GAP), ROW_H),
+        }
+    }
+
     fn list_key(&mut self, b: Button, sv: &Services) -> Nav {
-        let cols = match self.entries.get(self.row.wrapping_sub(1)) {
-            _ if self.row == 0 => TOP.len() + 1,
-            Some(e) if self.configurable.contains(&e.url) => 5,
-            _ => 4,
-        };
+        if self.lifted {
+            let Some(e) = self.entries.get(self.row - FIRST).cloned() else {
+                self.lifted = false;
+                return Nav::Stay;
+            };
+            let at = addonlist::now_ms();
+            match b {
+                Button::Up | Button::Down => {
+                    let by = if b == Button::Up { -1 } else { 1 };
+                    let to = self.row as i32 + by;
+                    if to >= FIRST as i32 && ((to as usize) - FIRST) < self.entries.len() {
+                        self.row = to as usize;
+                        self.change(sv, move |doc| addonlist::shift(doc, &e.url, by, at));
+                    }
+                }
+                Button::Ok | Button::Back | Button::Exit => self.lifted = false,
+                _ => {}
+            }
+            return Nav::Stay;
+        }
+        let last = FIRST + self.entries.len();
         match b {
             Button::Back | Button::Exit => return self.leave(),
-            Button::Up if self.row > 0 => (self.row, self.col) = (self.row - 1, if self.row == 1 { 0 } else { self.col }),
-            Button::Down if self.row < self.entries.len() => (self.row, self.col) = (self.row + 1, if self.row == 0 { 2 } else { self.col }),
-            Button::Left if self.col > 0 => self.col -= 1,
-            Button::Right if self.col + 1 < cols => self.col += 1,
-            Button::Ok if self.busy => {}
-            Button::Ok if self.row == 0 => match self.col {
-                0 => self.start_pair(sv, None),
-                1 | 2 => self.mode = Mode::Type { keys: Keyboard::default(), play: self.col == 2 },
-                _ if self.signed_in.is_some() && sv.profiles.lock().is_ok_and(|p| p.len() > 1) => return Nav::Push(Box::new(crate::who::Who::new(sv))),
-                _ if self.signed_in.is_some() => {}
-                _ => return Nav::Push(Box::new(crate::signin::SignIn::new(sv))),
-            },
-            Button::Ok => {
-                let Some(e) = self.entries.get(self.row - 1).cloned() else { return Nav::Stay };
-                let at = addonlist::now_ms();
-                match self.col {
-                    0 | 1 => {
-                        let by = if self.col == 0 { -1 } else { 1 };
-                        let to = self.row as i32 + by;
-                        if to >= 1 && to as usize <= self.entries.len() {
-                            self.row = to as usize;
-                            self.change(sv, move |doc| addonlist::shift(doc, &e.url, by, at));
-                        }
-                    }
-                    2 => {
-                        account::set_addon_off(&e.url, !e.off);
-                        self.entries[self.row - 1].off = !e.off;
-                        self.changed = true;
-                    }
-                    4 => self.configure(&e, sv),
-                    _ if self.armed.as_ref().is_some_and(|(url, until)| *url == e.url && sv.now < *until) => {
-                        self.armed = None;
-                        self.row = self.row.min(self.entries.len() - 1).max(1);
-                        self.change(sv, move |doc| addonlist::remove(doc, &e.url, at));
-                    }
-                    _ => self.armed = Some((e.url, sv.now + 4.0)),
-                }
+            Button::Left if self.col == 0 => return Nav::Rail,
+            Button::Left => self.col -= 1,
+            Button::Right if self.col + 1 < self.cols(self.row) => self.col += 1,
+            Button::Up if self.row > 0 => {
+                self.row -= 1;
+                self.col = self.col.min(self.cols(self.row).saturating_sub(1));
             }
+            Button::Down if self.row + 1 < last => {
+                self.row += 1;
+                self.col = self.col.min(self.cols(self.row).saturating_sub(1));
+            }
+            Button::Ok if self.busy => {}
+            Button::Ok => match (self.row, self.col) {
+                (0, _) | (1, 1) => self.mode = Mode::Type { keys: Keyboard::default(), play: false },
+                (1, _) => self.start_pair(sv, None),
+                (2, _) => self.mode = Mode::Type { keys: Keyboard::default(), play: true },
+                (3, 0) if self.signed_in.is_some() && sv.profiles.lock().is_ok_and(|p| p.len() > 1) => return Nav::Push(Box::new(crate::who::Who::new(sv))),
+                (3, 0) if self.signed_in.is_some() => return Nav::Push(Box::new(crate::profiles::Profiles::new())),
+                (3, 0) => return Nav::Push(Box::new(crate::signin::SignIn::new(sv))),
+                (3, _) => return Nav::Reload,
+                (4, _) => return Nav::Push(Box::new(crate::party::join::Join::new(sv))),
+                (row, col) => {
+                    let Some(e) = self.entries.get(row - FIRST).cloned() else { return Nav::Stay };
+                    let at = addonlist::now_ms();
+                    match self.ctls(&e).get(col) {
+                        Some(Ctl::Grip) => self.lifted = true,
+                        Some(Ctl::Configure) => self.configure(&e, sv),
+                        Some(Ctl::Toggle) => {
+                            account::set_addon_off(&e.url, !e.off);
+                            self.entries[row - FIRST].off = !e.off;
+                            self.changed = true;
+                        }
+                        Some(Ctl::Remove) if self.armed.as_ref().is_some_and(|(url, until)| *url == e.url && sv.now < *until) => {
+                            self.armed = None;
+                            self.row = if self.entries.len() > 1 { self.row.min(FIRST + self.entries.len() - 2) } else { 0 };
+                            self.col = 0;
+                            self.change(sv, move |doc| addonlist::remove(doc, &e.url, at));
+                        }
+                        Some(Ctl::Remove) => self.armed = Some((e.url, sv.now + 4.0)),
+                        None => {}
+                    }
+                }
+            },
             _ => {}
         }
         Nav::Stay
@@ -260,7 +327,13 @@ impl Screen for Addons {
                 (self.mode, self.note) = (Mode::List, ("No phone sent an add-on. Try again.".to_string(), sv.now + 6.0));
             }
         }
-        let target = if self.held { self.scroll } else if self.row == 0 { 0.0 } else { ((self.row as f32 - 2.0) * (ROW_H + ROW_GAP)).max(0.0) };
+        // The page scrolls to keep the lit row in sight (the og's scrolling into view).
+        let target = if self.held {
+            self.scroll
+        } else {
+            let (top, h) = self.row_box(self.row);
+            self.scroll.max(top + h - 1040.0).min(top - 140.0).max(0.0)
+        };
         crate::ui::spring(&mut self.scroll, &mut self.glide, target, crate::ui::GLIDE, dt) | self.busy | (sv.now < self.note.1) | self.armed.as_ref().is_some_and(|(_, until)| sv.now < *until) | matches!(self.mode, Mode::Pair { .. }) | self.logos.busy(sv.now)
     }
 
@@ -283,7 +356,7 @@ impl Screen for Addons {
                     }
                     self.changed |= self.loaded;
                     self.loaded = true;
-                    (self.busy, self.row) = (false, self.row.min(self.entries.len()));
+                    (self.busy, self.row) = (false, self.row.min(FIRST + self.entries.len().saturating_sub(1)));
                     for (i, e) in self.entries.iter().enumerate().filter(|(_, e)| e.logo.starts_with("http")) {
                         self.logos.want(i as u64, &e.logo, (64.0 * sv.s) as u32, (64.0 * sv.s) as u32);
                     }

@@ -1,6 +1,8 @@
-//! Settings, as the web player lays them out: the groups on the left, the
-//! chosen group's rows on the right. What is chosen here is the profile's own
-//! setting everywhere (the account keeps it); looks of subtitles and a few
+//! Settings, the og's TV console (`#setConsole`): a rounded panel with the groups
+//! down its left (YOU, LOOK, WATCH, SYSTEM, SHOW ONLY, each entry an icon and a
+//! name), and the chosen group's title, what it is about and its rows on the right,
+//! the rows that stay on this TV marked so. What is chosen here is the profile's
+//! own setting everywhere (the account keeps it); looks of subtitles and a few
 //! choices about this TV stay on the TV.
 use crate::account;
 use crate::addons::Addons;
@@ -8,25 +10,29 @@ use crate::prefs;
 use crate::render::{Renderer, BLACK, WHITE};
 use crate::signin::SignIn;
 use crate::subs::{self, Style};
-use crate::text::{Text, MEDIUM, REGULAR};
+use crate::text::{Text, MEDIUM, MONO_WIDE, REGULAR, SEMIBOLD};
 use crate::theme::{self, INK, INK2, INK3};
 use crate::ui::{px, Button, Nav, Screen, Services};
 use crate::who::Who;
 use serde_json::{json, Value};
 
-const GROUPS: [(&str, &str); 7] = [
-    ("Profile", "Sign in once and your add-ons, progress and My List follow you to every device."),
-    ("Playback", "How the player behaves. These follow your profile to your other devices."),
-    ("Streams", "How a title's streams are listed, and whether the player picks one for you."),
-    ("Home", "What Home is made of, and the order it comes in."),
-    ("Subtitles and sound", "Languages follow your profile; how subtitles look stays on this TV."),
-    ("Add-ons", "Where catalogs, streams and subtitles come from."),
-    ("About", "This app."),
+/// The menu: the group label over an entry (empty = none), its name, what the group is about, its icon.
+const GROUPS: [(&str, &str, &str, &crate::vicon::Icon); 9] = [
+    ("You", "Profile", "Sign in once and your add-ons, progress and My List follow you to every device.", &crate::vicon::PROFILE),
+    ("", "Party", "Watch in sync with friends using a code.", &crate::vicon::PARTY_SET),
+    ("Look", "Home", "Featured, Continue Watching and the rows of Home.", &crate::vicon::HOME),
+    ("Watch", "Playback", "The player, the next episode, languages and subtitles.", &crate::vicon::PLAYBACK),
+    ("", "Streams", "How a title's streams are listed, and whether the player picks one for you.", &crate::vicon::STREAMS_SET),
+    ("", "Add-ons", "Add, rank and manage your add-ons.", &crate::vicon::ADDONS),
+    ("System", "About", "Version and this TV.", &crate::vicon::ABOUT),
+    ("Show only", "This device", "The settings that stay on this device.", &crate::vicon::DEVICE),
+    ("", "Synced", "The settings that follow your profile.", &crate::vicon::SYNCED),
 ];
-const PANE_X: f32 = 640.0;
-const PANE_W: f32 = 1184.0;
-const ROWS_Y: f32 = 248.0;
-const PITCH: f32 = 104.0;
+/// The console's pane: its left edge, width, and where its rows start.
+const PANE_X: f32 = 575.0;
+const PANE_W: f32 = 1262.0;
+const ROWS_Y: f32 = 169.0;
+const PITCH: f32 = 85.0;
 
 type Choices = &'static [(&'static str, &'static str)];
 
@@ -61,6 +67,17 @@ struct Row {
     kind: Kind,
 }
 
+impl Row {
+    /// The setting stays on this TV (marked "This device"); Some(false) = it follows the profile; None = not a setting.
+    fn device(&self) -> Option<bool> {
+        match self.kind {
+            Kind::AskWho | Kind::Buffer | Kind::Look(_) => Some(true),
+            Kind::Choice(..) | Kind::Toggle(..) | Kind::Shown(..) | Kind::Lang(_) => Some(false),
+            _ => None,
+        }
+    }
+}
+
 pub struct Settings {
     group: usize,
     /// The focused row of the pane; None while the focus is on the groups.
@@ -84,6 +101,13 @@ impl Settings {
     }
 
     fn rows(&self, sv: &Services) -> Vec<Row> {
+        match self.group {
+            7 | 8 => (0..7).flat_map(|g| self.rows_of(g, sv)).filter(|r| r.device() == Some(self.group == 7)).collect(),
+            g => self.rows_of(g, sv),
+        }
+    }
+
+    fn rows_of(&self, group: usize, sv: &Services) -> Vec<Row> {
         let p = &sv.prefs;
         let choice = |name: &'static str, sub: &str, key: &'static str, list: Choices, default: usize| {
             let now = prefs::text(p, key);
@@ -104,7 +128,7 @@ impl Settings {
             Row { name, sub: sub.to_string(), value: if code.is_empty() { "English (not chosen)".to_string() } else { prefs::lang_name(&code).to_string() }, kind: Kind::Lang(key) }
         };
         let plain = |name: &'static str, sub: String, value: &str, kind: Kind| Row { name, sub, value: value.to_string(), kind };
-        match self.group {
+        match group {
             0 => {
                 let mut rows = Vec::new();
                 match &self.account {
@@ -122,7 +146,7 @@ impl Settings {
                 }
                 rows
             }
-            1 => vec![
+            3 => vec![
                 choice("Seek step", "How far left and right jump.", "seekStep", &[("5", "5 s"), ("10", "10 s"), ("15", "15 s"), ("30", "30 s")], 1),
                 toggle("Next episode by itself", "The next episode starts after a countdown.", "autoplay", true),
                 choice("Offer the next episode", "How long before the end its card comes up.", "upnextAt", &[("25", "25 s before the end"), ("45", "45 s before the end"), ("60", "60 s before the end")], 0),
@@ -133,19 +157,24 @@ impl Settings {
                 toggle("Pause board", "The title and time left while paused.", "pauseBoard", true),
                 choice("Controls hide after", "With no press.", "controlsHide", &[("2", "2 s"), ("3.5", "3.5 s"), ("6", "6 s")], 1),
                 toggle("Clock", "The time, and when this ends, in the player.", "clock", true),
-                plain("Watch party", "Watch with friends on other devices: the same moment, in step. Start one from the player, or join with a code.".to_string(), "Join", Kind::Party),
-                shown_toggle("Share my stream", "When you host, friends play your link · Off: each plays the same file from their own add-ons, and your link (with any debrid key in it) stays here", "partyShare"),
                 plain("Trakt", "Adds the films and episodes you watch to your Trakt history".to_string(), "Open", Kind::Track("trakt")),
                 plain("Simkl", "Adds the films and episodes you watch to your Simkl history".to_string(), "Open", Kind::Track("simkl")),
                 plain("Buffer ahead", "The app fetches the stream ahead into memory, so a slow moment does not stop the film.".to_string(), if account::device("buffer") == "off" { "Off" } else { "On" }, Kind::Buffer),
+            ]
+            .into_iter()
+            .chain(self.rows_of(10, sv))
+            .collect(),
+            1 => vec![
+                plain("Watch party", "Watch with friends on other devices: the same moment, in step. Start one from the player, or join with a code.".to_string(), "Join", Kind::Party),
+                shown_toggle("Share my stream", "When you host, friends play your link · Off: each plays the same file from their own add-ons, and your link (with any debrid key in it) stays here", "partyShare"),
             ],
-            2 => vec![
+            4 => vec![
                 choice("Order streams", "Within each add-on", "streamSort", &[("listed", "As listed"), ("quality", "Best quality first"), ("size", "Smallest first")], 0),
                 choice("Minimum quality", "Rows below it are hidden · Rows that do not say stay", "minRes", &[("any", "Any"), ("720", "720p"), ("1080", "1080p"), ("2160", "4K")], 0),
                 choice("Play the best stream by itself", "Skips the list", "autoPick", &[("off", "Off"), ("same", "Same as last time"), ("first", "First stream")], 0),
                 choice("Wait for add-ons before choosing", "How long a slow add-on gets before the pick is made", "pickWait", &[("3", "3 s"), ("6", "6 s"), ("10", "10 s")], 1),
             ],
-            3 => vec![
+            2 => vec![
                 shown("Featured carousel", "The full-bleed showcase at the top of Home", "hero", true),
                 choice("Featured changes every", "How often the carousel moves on by itself", "heroInterval", &[("off", "Off"), ("6", "6 s"), ("10", "10 s"), ("20", "20 s")], 2),
                 // Chosen rows (picked on another device) is shown as it is and left alone: this TV cannot choose rows.
@@ -155,7 +184,7 @@ impl Settings {
                     choice("Featured from", "Which rows feed the carousel", "heroSource", &[("first", "First row"), ("all", "All rows")], 0)
                 },
             ],
-            4 => {
+            10 => {
                 let style = sv.sub_style.lock().map(|d| Style::from(&d)).unwrap_or_default();
                 let looks = [("Size", subs::SIZES[style.size].1), ("Colour", subs::COLORS[style.color].1), ("Background", subs::BGS[style.bg].1), ("Edge", subs::EDGES[style.edge].1), ("Position", subs::POSITIONS[style.pos].1), ("Bold", if style.bold { "On" } else { "Off" })];
                 let mut rows = vec![
@@ -252,9 +281,10 @@ impl Screen for Settings {
         }
         let count = self.rows(sv).len();
         match (self.row, b) {
-            (None, Button::Back | Button::Exit | Button::Left) => return Nav::Pop,
-            (None, Button::Up) if self.group > 0 => self.group -= 1,
-            (None, Button::Down) if self.group + 1 < GROUPS.len() => self.group += 1,
+            (None, Button::Back | Button::Exit) => return Nav::Pop,
+            (None, Button::Left) => return Nav::Rail,
+            (None, Button::Up) if self.group > 0 => (self.group, self.scroll) = (self.group - 1, 0.0),
+            (None, Button::Down) if self.group + 1 < GROUPS.len() => (self.group, self.scroll) = (self.group + 1, 0.0),
             (None, Button::Right | Button::Ok) if count > 0 => self.row = Some(0),
             (Some(_), Button::Back | Button::Exit | Button::Left) => self.row = None,
             (Some(i), Button::Up) if i > 0 => self.row = Some(i - 1),
@@ -267,7 +297,7 @@ impl Screen for Settings {
 
     fn update(&mut self, dt: f32, sv: &Services) -> bool {
         // A long group scrolls to keep the focused row in sight.
-        let target = if self.held { self.scroll } else { self.row.map_or(0.0, |i| ((i as f32 - 5.0) * PITCH).max(0.0)) };
+        let target = if self.held { self.scroll } else { self.row.map_or(0.0, |i| ((i as f32 - 8.0) * PITCH).max(0.0)) };
         crate::ui::spring(&mut self.scroll, &mut self.glide, target, crate::ui::GLIDE, dt) | (sv.now < self.armed_until)
     }
 
@@ -284,41 +314,58 @@ impl Screen for Settings {
 
     fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
         let s = sv.s;
-        let (name, lead) = GROUPS[self.group];
-        theme::header(r, t, s, "Settings", name);
-        t.draw(r, REGULAR, px(theme::SMALL, s), PANE_X * s, 200.0 * s, lead, INK3);
-        // The groups: words; the one shown has an accent bar, the focused one is a white slab.
-        for (i, (name, _)) in GROUPS.iter().enumerate() {
-            let (y, here) = (ROWS_Y + i as f32 * 70.0, i == self.group);
-            let focused = here && self.row.is_none();
-            if focused {
-                r.rrect((theme::LEFT - 18.0) * s, y * s, 420.0 * s, 60.0 * s, theme::R * s, WHITE);
-            } else if here {
-                r.rrect((theme::LEFT - 18.0) * s, (y + 14.0) * s, 4.0 * s, 32.0 * s, 2.0 * s, theme::accent());
-            }
-            crate::point::spot((theme::LEFT - 18.0) * s, y * s, 420.0 * s, 60.0 * s, crate::point::id(GROUP, i as u64));
-            t.draw(r, MEDIUM, px(theme::BODY, s), theme::LEFT * s, (y + 39.0) * s, name, if focused { BLACK } else if here { INK } else { INK3 });
-        }
+        let (_, name, lead, _) = GROUPS[self.group];
+        // The console: a faint panel with a hairline edge (`html.tv #setConsole`).
+        r.rrect(106.0 * s, 26.0 * s, 1774.0 * s, 1028.0 * s, 28.0 * s, [255, 255, 255, 8]);
+        r.ring(106.0 * s, 26.0 * s, 1774.0 * s, 1028.0 * s, 28.0 * s, (1.0 * s).max(1.0), theme::HAIR);
+        self.draw_menu(r, t, s);
+        // The pane: the group's title, what it is about, its rows over hairlines.
+        t.draw(r, crate::text::BOLD, px(40.0, s), PANE_X * s, (61.0 + 40.2) * s, name, INK);
+        let lead = t.ellipsis(REGULAR, px(19.0, s), lead, PANE_W * s, false);
+        t.draw(r, REGULAR, px(19.0, s), PANE_X * s, (119.0 + 20.5) * s, &lead, INK2);
         let rows = self.rows(sv);
-        r.clip(Some([PANE_X * s - 8.0, (ROWS_Y - 8.0) * s, PANE_W * s + 16.0, (1040.0 - ROWS_Y + 8.0) * s]));
+        r.clip(Some([PANE_X * s - 8.0, (ROWS_Y - 8.0) * s, PANE_W * s + 16.0, (1022.0 - ROWS_Y + 8.0) * s]));
+        let mut y = ROWS_Y - self.scroll;
         for (i, row) in rows.iter().enumerate() {
-            let y = ROWS_Y + i as f32 * PITCH - self.scroll;
-            if !(120.0..1080.0).contains(&y) {
+            let pcard = matches!(row.kind, Kind::SignOut);
+            let h = if pcard { 98.0 } else { PITCH };
+            let top = y;
+            y += h;
+            if top > 1080.0 || top + h < 120.0 {
                 continue;
             }
             let here = self.row == Some(i);
-            let (ink, ink2) = theme::row(r, s, PANE_X, y, PANE_W, 92.0, here);
-            // Only the part inside the pane's window can be pointed at.
-            let (top, bottom) = (y.max(ROWS_Y - 8.0), (y + 92.0).min(1040.0));
-            crate::point::spot(PANE_X * s, top * s, PANE_W * s, (bottom - top) * s, crate::point::id(ROW, i as u64));
-            t.draw(r, MEDIUM, px(theme::BODY, s), (PANE_X + 28.0) * s, (y + 40.0) * s, row.name, ink);
-            let sub = t.ellipsis(REGULAR, px(theme::SMALL, s), &row.sub, 760.0 * s, false);
-            t.draw(r, REGULAR, px(theme::SMALL, s), (PANE_X + 28.0) * s, (y + 72.0) * s, &sub, ink2);
+            let (a, b) = (top.max(ROWS_Y - 8.0), (top + h).min(1022.0));
+            crate::point::spot(PANE_X * s, a * s, PANE_W * s, (b - a) * s, crate::point::id(ROW, i as u64));
+            if pcard {
+                self.draw_pcard(r, t, s, top, row, here);
+                continue;
+            }
+            r.fill(PANE_X * s, top * s, PANE_W * s, (1.0 * s).max(1.0), theme::HAIR);
+            let nw = t.draw(r, SEMIBOLD, px(19.0, s), PANE_X * s, (top + 18.0 + 19.1) * s, row.name, INK) / s;
+            if row.device() == Some(true) && self.group != 7 {
+                // `.set-dev`: the mark of a setting this TV keeps to itself.
+                let mark = "THIS DEVICE";
+                let w = t.width(MONO_WIDE, px(12.5, s), mark) / s + 18.0;
+                let (mx, my) = (PANE_X + nw + 12.0, top + 18.0 + 1.0);
+                r.ring(mx * s, my * s, w * s, 24.0 * s, 6.0 * s, (1.0 * s).max(1.0), theme::HAIR);
+                t.draw(r, MONO_WIDE, px(12.5, s), (mx + 9.0) * s, (my + 3.0 + 12.6) * s, mark, INK3);
+            }
+            let sub = t.ellipsis(REGULAR, px(16.0, s), &row.sub, (PANE_W - 300.0) * s, false);
+            t.draw(r, REGULAR, px(16.0, s), PANE_X * s, (top + 18.0 + 26.7 + 16.1) * s, &sub, INK2);
             if !row.value.is_empty() {
-                let value = t.ellipsis(MEDIUM, px(theme::BODY, s), &row.value, 330.0 * s, false);
-                let w = t.width(MEDIUM, px(theme::BODY, s), &value) / s;
+                // The value as the og's text button (`.textbtn`), lit with a soft ring.
                 let info = matches!(row.kind, Kind::Info);
-                t.draw(r, MEDIUM, px(theme::BODY, s), (PANE_X + PANE_W - 28.0 - w) * s, (y + 56.0) * s, &value, if here { BLACK } else if info { INK3 } else { INK2 });
+                let value = t.ellipsis(MEDIUM, px(17.0, s), &row.value, 330.0 * s, false);
+                let w = t.width(MEDIUM, px(17.0, s), &value) / s + 20.0;
+                let (vx, vy) = (PANE_X + PANE_W - w, top + h / 2.0 - 20.0);
+                if here && !info {
+                    r.rrect(vx * s, vy * s, w * s, 40.0 * s, 20.0 * s, theme::FILL);
+                    r.ring((vx - 4.0) * s, (vy - 4.0) * s, (w + 8.0) * s, 48.0 * s, 24.0 * s, 4.0 * s, [255, 255, 255, 89]);
+                }
+                t.draw(r, MEDIUM, px(17.0, s), (vx + 10.0) * s, (vy + 9.0 + 17.1) * s, &value, if here && !info { INK } else if info { INK3 } else { INK2 });
+            } else if here {
+                r.ring((PANE_X - 8.0) * s, (top + 4.0) * s, (PANE_W + 16.0) * s, (h - 8.0) * s, 14.0 * s, 3.0 * s, WHITE);
             }
         }
         r.clip(None);
@@ -331,19 +378,20 @@ impl Screen for Settings {
             "subLang2" => "Second subtitle language",
             _ => "Sound language",
         };
-        theme::header(r, t, s, name, title);
+        theme::header(r, t, s, "", title);
         let per = prefs::LANGS.len().div_ceil(3);
         let current = prefs::text(&sv.prefs, key);
         for (i, (name, code)) in prefs::LANGS.iter().enumerate() {
             let (x, y) = (theme::LEFT - 18.0 + (i / per) as f32 * 560.0, 196.0 + (i % per) as f32 * 50.0);
             let (lit, on) = (i == at, *code == current);
             if lit {
-                r.rrect(x * s, y * s, 520.0 * s, 46.0 * s, theme::R * s, WHITE);
+                r.rrect(x * s, y * s, 520.0 * s, 46.0 * s, 23.0 * s, theme::L2);
+                r.ring((x - 3.0) * s, (y - 3.0) * s, 526.0 * s, 52.0 * s, 26.0 * s, 3.0 * s, WHITE);
             }
             crate::point::spot(x * s, y * s, 520.0 * s, 46.0 * s, crate::point::id(LANG, i as u64));
-            t.draw(r, MEDIUM, px(theme::SMALL, s), (x + 40.0) * s, (y + 31.0) * s, name, if lit { BLACK } else if on { INK } else { INK2 });
+            t.draw(r, MEDIUM, px(theme::SMALL, s), (x + 40.0) * s, (y + 31.0) * s, name, if lit || on { INK } else { INK2 });
             if on {
-                theme::chosen_dot_on(r, s, x + 20.0, y + 23.0, lit);
+                crate::vicon::draw(r, &crate::vicon::CHECK, (x + 20.0) * s, (y + 23.0) * s, 18.0 * s, INK);
             }
         }
     }
@@ -353,7 +401,7 @@ impl Screen for Settings {
         let before = (self.group, self.row, self.choosing);
         match (crate::point::zone(id), self.choosing) {
             (LANG, Some((key, _))) if i < prefs::LANGS.len() => self.choosing = Some((key, i)),
-            (GROUP, None) if i < GROUPS.len() => (self.group, self.row) = (i, None),
+            (GROUP, None) if i < GROUPS.len() => (self.group, self.row, self.scroll) = (i, None, 0.0),
             (ROW, None) if i < self.rows(sv).len() => (self.row, self.held) = (Some(i), true),
             _ => {}
         }
@@ -378,3 +426,50 @@ impl Screen for Settings {
 const GROUP: u64 = 1;
 const ROW: u64 = 2;
 const LANG: u64 = 3;
+
+impl Settings {
+    /// The menu down the console's left (`.con-nav`): group labels, and an entry each (`.con-item`): a pill with
+    /// its icon, its name and a chevron; the shown group's lighter, the focused one in a white ring.
+    fn draw_menu(&self, r: &mut Renderer, t: &mut Text, s: f32) {
+        let mut y = 61.0;
+        for (i, (label, name, _, icon)) in GROUPS.iter().enumerate() {
+            if !label.is_empty() {
+                if i > 0 {
+                    y += 10.0;
+                }
+                t.draw(r, crate::text::LABEL, px(14.0, s), 153.0 * s, (y + 14.1) * s, &label.to_uppercase(), INK3);
+                y += 18.0 + 12.0;
+            }
+            let (here, focused) = (i == self.group, i == self.group && self.row.is_none() && self.choosing.is_none());
+            let (x, w, h) = (141.0, 400.0, 67.0);
+            r.rrect(x * s, y * s, w * s, h * s, h / 2.0 * s, if here || focused { [255, 255, 255, 23] } else { [255, 255, 255, 10] });
+            if focused {
+                r.ring((x - 3.0) * s, (y - 3.0) * s, (w + 6.0) * s, (h + 6.0) * s, (h / 2.0 + 3.0) * s, 3.0 * s, WHITE);
+            }
+            let ink = if here { INK } else { INK2 };
+            crate::vicon::draw(r, icon, (167.0 + 13.0) * s, (y + h / 2.0) * s, 26.0 * s, ink);
+            t.draw(r, SEMIBOLD, px(21.0, s), 211.0 * s, (y + 20.0 + 21.1) * s, name, ink);
+            crate::vicon::draw(r, &crate::vicon::CHEVRON, (x + w - 36.0) * s, (y + h / 2.0) * s, 20.0 * s, INK3);
+            crate::point::spot(x * s, y * s, w * s, h * s, crate::point::id(GROUP, i as u64));
+            y += h + 14.0;
+        }
+    }
+
+    /// The profile's card at the top of Profile (`.pcard`): its initial in a circle, its name, what pressing does.
+    fn draw_pcard(&self, r: &mut Renderer, t: &mut Text, s: f32, y: f32, row: &Row, here: bool) {
+        let (x, w, h) = (PANE_X, PANE_W, 98.0);
+        r.rrect(x * s, y * s, w * s, h * s, 18.0 * s, [255, 255, 255, 10]);
+        r.ring(x * s, y * s, w * s, h * s, 18.0 * s, (1.0 * s).max(1.0), theme::HAIR);
+        if here {
+            r.ring((x - 3.0) * s, (y - 3.0) * s, (w + 6.0) * s, (h + 6.0) * s, 21.0 * s, 3.0 * s, WHITE);
+        }
+        let name = self.account.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "Your profile".into());
+        r.rrect((x + 21.0) * s, (y + 17.0) * s, 64.0 * s, 64.0 * s, 32.0 * s, [99, 99, 102, 255]);
+        let l: String = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+        let lw = t.width(crate::text::BOLD, px(26.0, s), &l) / s;
+        t.draw(r, crate::text::BOLD, px(26.0, s), (x + 53.0 - lw / 2.0) * s, (y + 49.0 + 9.5) * s, &l, WHITE);
+        t.draw(r, SEMIBOLD, px(21.0, s), (x + 101.0) * s, (y + 23.0 + 21.1) * s, &name, INK);
+        t.draw(r, REGULAR, px(16.0, s), (x + 101.0) * s, (y + 53.0 + 16.1) * s, &row.value, INK2);
+        crate::vicon::draw(r, &crate::vicon::CHEVRON, (x + w - 30.0) * s, (y + h / 2.0) * s, 18.0 * s, INK3);
+    }
+}

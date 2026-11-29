@@ -7,10 +7,10 @@ mod choose;
 use crate::addon::{self, kind_label, url_part, Addon, Item};
 use crate::detail::Detail;
 use crate::grid::{Grid, Move, GRID};
-use crate::render::{Renderer, BLACK, WHITE};
+use crate::render::Renderer;
 use crate::text::{Text, REGULAR, SEMIBOLD};
-use crate::theme::{self, INK, INK3};
-use crate::ui::{px, Button, Nav, Screen, Services, CONTENT_X};
+use crate::theme::{self, INK};
+use crate::ui::{px, Button, Nav, Services, CONTENT_X};
 use choose::{Chooser, Pressed, Which, LIST};
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Receiver};
@@ -18,8 +18,9 @@ use std::sync::Arc;
 
 /// The selectors' spots (`point::id(PILLS, n)`).
 const PILLS: u64 = 2;
-const PILLS_Y: f32 = 196.0;
-const GRID_Y: f32 = 330.0;
+/// Under the section's name (`#discHead`, 46 px down) and the grid (145 px down).
+const PILLS_DY: f32 = 46.0;
+const GRID_DY: f32 = 145.0;
 /// A ceiling, so a huge catalog cannot fill a TV's memory (the web player's).
 const MOST: usize = 1000;
 
@@ -88,7 +89,17 @@ enum Focus {
     Grid,
 }
 
+/// What a press did to the Discover part of the Search page.
+pub enum Did {
+    Stay,
+    /// The focus leaves it upwards (back to Search's own rows).
+    Up,
+    Nav(Nav),
+}
+
 pub struct Discover {
+    /// Where the section's name stands on the Search page (before the page scrolls).
+    pub top: f32,
     opts: Vec<Opt>,
     /// How many add-ons had answered when `opts` was made.
     seen: usize,
@@ -108,7 +119,9 @@ pub struct Discover {
 
 impl Discover {
     pub fn new(sv: &Services) -> Discover {
-        let mut me = Discover { opts: Vec::new(), seen: usize::MAX, cur: None, genre: None, grid: Grid::new(&sv.loader, 6, CONTENT_X, GRID_Y), rx: None, fetched: 0, ended: true, fresh: false, status: String::new(), focus: Focus::Pill(0), list: None };
+        let top = 545.0;
+        let grid = Grid::new(&sv.loader, 6, CONTENT_X, top + GRID_DY).on_page(1728.0, 1060.0);
+        let mut me = Discover { top, opts: Vec::new(), seen: usize::MAX, cur: None, genre: None, grid, rx: None, fetched: 0, ended: true, fresh: false, status: String::new(), focus: Focus::Pill(0), list: None };
         me.refresh(sv);
         me
     }
@@ -224,35 +237,46 @@ impl Discover {
         });
     }
 
-    fn draw_pills(&self, r: &mut Renderer, t: &mut Text, s: f32) {
+    /// The selectors (`.disc-pills`): the og's chips, the value in bold with a chevron after it.
+    fn draw_pills(&self, r: &mut Renderer, t: &mut Text, s: f32, y: f32, on: bool) {
         let mut x = theme::LEFT;
         for (i, label) in self.labels().iter().enumerate() {
-            let lit = self.focus == Focus::Pill(i) && self.list.is_none();
-            let w = t.width(SEMIBOLD, px(theme::SMALL, s), label) / s + 92.0;
-            let h = theme::CONTROL_H;
+            let lit = on && self.focus == Focus::Pill(i) && self.list.is_none();
+            let w = t.width(SEMIBOLD, px(theme::SMALL, s), label) / s + 46.0 + 21.0;
+            let h = theme::CHIP_H;
+            r.rrect(x * s, y * s, w * s, h * s, h / 2.0 * s, theme::FILL);
             if lit {
-                r.rrect(x * s, PILLS_Y * s, w * s, h * s, h / 2.0 * s, WHITE);
-            } else {
-                r.ring(x * s, PILLS_Y * s, w * s, h * s, h / 2.0 * s, (1.5 * s).max(1.0), [255, 255, 255, 80]);
+                r.ring((x - 4.0) * s, (y - 4.0) * s, (w + 8.0) * s, (h + 8.0) * s, (h / 2.0 + 4.0) * s, 4.0 * s, [255, 255, 255, 89]);
             }
-            let ink = if lit { BLACK } else { INK };
-            t.draw(r, SEMIBOLD, px(theme::SMALL, s), (x + 28.0) * s, (PILLS_Y + 35.0) * s, label, ink);
+            t.draw(r, SEMIBOLD, px(theme::SMALL, s), (x + 23.0) * s, (y + 12.0 + 18.1) * s, label, INK);
             // A chevron drawn, not typed: the TV's fonts have no such glyph.
-            let (cx, cy) = (x + w - 34.0, PILLS_Y + h / 2.0);
-            r.line((cx - 6.0) * s, (cy - 3.0) * s, cx * s, (cy + 3.0) * s, 2.4 * s, ink);
-            r.line(cx * s, (cy + 3.0) * s, (cx + 6.0) * s, (cy - 3.0) * s, 2.4 * s, ink);
-            crate::point::spot(x * s, PILLS_Y * s, w * s, h * s, crate::point::id(PILLS, i as u64));
-            x += w + theme::STEP * 2.0;
+            let (cx, cy) = (x + w - 30.0, y + h / 2.0);
+            r.line((cx - 5.0) * s, (cy - 2.5) * s, cx * s, (cy + 2.5) * s, 2.0 * s, theme::INK2);
+            r.line(cx * s, (cy + 2.5) * s, (cx + 5.0) * s, (cy - 2.5) * s, 2.0 * s, theme::INK2);
+            crate::point::spot(x * s, y * s, w * s, h * s, crate::point::id(PILLS, i as u64));
+            x += w + 16.0;
         }
+    }
+
+    /// How far the page has scrolled for the grid.
+    pub fn scroll(&self) -> f32 {
+        self.grid.scroll()
+    }
+
+    /// The focus comes into the section from above, onto its first selector.
+    pub fn enter(&mut self) {
+        self.focus = Focus::Pill(0);
+        self.grid.rest();
+    }
+
+    /// The section's list of values is open (it takes every press).
+    pub fn choosing(&self) -> bool {
+        self.list.is_some()
     }
 }
 
-impl Screen for Discover {
-    fn tab(&self) -> crate::rail::Tab {
-        crate::rail::Tab::Here(crate::rail::Entry::Search)
-    }
-
-    fn key(&mut self, b: Button, sv: &Services) -> Nav {
+impl Discover {
+    pub fn key(&mut self, b: Button, sv: &Services) -> Did {
         if let Some(list) = self.list.as_mut() {
             match list.key(b) {
                 Pressed::Stay => {}
@@ -263,36 +287,40 @@ impl Screen for Discover {
                     self.chose(which, v, sv);
                 }
             }
-            return Nav::Stay;
-        }
-        if matches!(b, Button::Back | Button::Exit) {
-            return Nav::Pop;
+            return Did::Stay;
         }
         let pills = self.labels().len();
         match self.focus {
             Focus::Pill(n) => match b {
-                Button::Left if n == 0 => return Nav::Pop,
+                Button::Left if n == 0 => return Did::Nav(Nav::Rail),
                 Button::Left => self.focus = Focus::Pill(n - 1),
                 Button::Right if n + 1 < pills => self.focus = Focus::Pill(n + 1),
-                Button::Down if !self.grid.is_empty() => self.focus = Focus::Grid,
+                Button::Up => return Did::Up,
+                Button::Down if !self.grid.is_empty() => {
+                    self.focus = Focus::Grid;
+                    self.grid.enter();
+                }
                 Button::Ok if n < pills => self.open_list(n),
                 _ => {}
             },
             Focus::Grid => match self.grid.key(b) {
-                Move::Open(item) => return Nav::Push(Box::new(Detail::new(item, sv))),
-                Move::Left => return Nav::Pop,
-                Move::Up => self.focus = Focus::Pill(0),
+                Move::Open(item) => return Did::Nav(Nav::Push(Box::new(Detail::new(item, sv)))),
+                Move::Left => return Did::Nav(Nav::Rail),
+                Move::Up => {
+                    self.focus = Focus::Pill(0);
+                    self.grid.rest();
+                }
                 Move::Stay => self.more(sv),
             },
         }
-        Nav::Stay
+        Did::Stay
     }
 
-    fn update(&mut self, dt: f32, sv: &Services) -> bool {
-        self.grid.update(dt, self.focus == Focus::Grid && self.list.is_none(), sv)
+    pub fn update(&mut self, dt: f32, sv: &Services, on: bool) -> bool {
+        self.grid.update(dt, on && self.focus == Focus::Grid && self.list.is_none(), sv)
     }
 
-    fn pump(&mut self, r: &mut Renderer, _t: &mut Text, sv: &Services) -> bool {
+    pub fn pump(&mut self, r: &mut Renderer, sv: &Services) -> bool {
         let before = (self.opts.len(), self.cur);
         self.refresh(sv);
         let mut changed = before != (self.opts.len(), self.cur);
@@ -332,33 +360,35 @@ impl Screen for Discover {
         changed
     }
 
-    fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
+    /// Draws the section on the Search page: its name, the selectors, where the titles come from, the grid.
+    /// `oy` = the page's scroll; `on` = the focus is in the section.
+    pub fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services, oy: f32, on: bool) {
         let s = sv.s;
+        let top = self.top + oy;
+        self.grid.place(self.top + GRID_DY);
         self.grid.draw(r, t, sv);
-        r.fill(0.0, 0.0, 1920.0 * s, (GRID_Y - 10.0) * s, BLACK);
-        crate::point::cover(0.0, 0.0, 1920.0 * s, (GRID_Y - 10.0) * s);
-        let count = match self.grid.len() {
-            0 => String::new(),
-            n => format!("{n} titles{}", if self.ended { "" } else { " so far" }),
-        };
-        theme::header(r, t, s, &count, "Discover");
-        self.draw_pills(r, t, s);
+        t.draw(r, crate::text::BOLD, px(26.0, s), theme::LEFT * s, (top + 26.1) * s, "Discover", INK);
+        self.draw_pills(r, t, s, top + PILLS_DY, on);
         if let Some(o) = self.cur.map(|c| &self.opts[c]) {
-            theme::draw_facts(r, t, s, theme::LEFT, PILLS_Y + 88.0, &format!("{} \u{b7} {}", o.source, kind_label(&o.kind)).to_uppercase(), INK3);
+            t.draw(r, REGULAR, px(14.0, s), theme::LEFT * s, (top + 113.0 + 14.1) * s, &format!("{} \u{2022} {}", o.source, kind_label(&o.kind)), theme::INK2);
         }
         if !self.status.is_empty() {
-            t.draw(r, REGULAR, px(theme::BODY, s), CONTENT_X * s, (GRID_Y + 40.0) * s, &self.status, theme::INK2);
+            t.draw(r, REGULAR, px(19.0, s), CONTENT_X * s, (top + GRID_DY + 40.0) * s, &self.status, theme::INK2);
         }
+    }
+
+    /// The open list of values, over everything (drawn last).
+    pub fn draw_list(&self, r: &mut Renderer, t: &mut Text, s: f32) {
         if let Some(list) = &self.list {
             list.draw(r, t, s);
         }
     }
 
-    fn close(&mut self, r: &mut Renderer) {
+    pub fn close(&mut self, r: &mut Renderer) {
         self.grid.close(r);
     }
 
-    fn hover(&mut self, id: u64, sv: &Services) -> bool {
+    pub fn hover(&mut self, id: u64, sv: &Services) -> bool {
         let n = crate::point::n(id) as usize;
         if let Some(list) = self.list.as_mut() {
             return crate::point::zone(id) == LIST && list.point(n);
