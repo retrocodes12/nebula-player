@@ -238,6 +238,10 @@ impl App {
             self.guide_scan = Some(crate::guide::scan(&self.sv));
         }
         if let Some(found) = self.guide_scan.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            // An open rail keeps its entry when Guide comes or goes above it.
+            if let Some(at) = self.rail.focus.filter(|at| *at >= 2 && found != self.rail.guide) {
+                self.rail.focus = Some(if found { at + 1 } else { at - 1 });
+            }
             self.rail.guide = found;
             self.guide_scan = None;
         }

@@ -90,7 +90,8 @@ impl Home {
         match b {
             Button::Left if at == 0 => return Nav::Rail,
             Button::Left => self.feat.button = Some(0),
-            Button::Right if at == 0 => self.feat.button = Some(1),
+            // A half-watched title's hero has Resume alone (no My List button to land on).
+            Button::Right if at == 0 && !self.feat.spot.as_ref().is_some_and(|i| !i.note.is_empty()) => self.feat.button = Some(1),
             // Down goes to the rows; the hero follows the card again.
             Button::Down if !self.rows.is_empty() => {
                 (self.feat.button, self.feat.spot) = (None, None);

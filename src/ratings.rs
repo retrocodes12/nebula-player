@@ -26,11 +26,15 @@ pub fn load(agent: &ureq::Agent) {
     let Some(creds) = account::load_creds() else { return };
     let agent = agent.clone();
     std::thread::spawn(move || {
-        if let Ok(Some(text)) = account::kv_read(&agent, &creds, "ratings") {
-            if let (Ok(v), Ok(mut d)) = (serde_json::from_str::<Value>(&text), doc().lock()) {
-                if v.is_object() && d.is_none() {
-                    *d = Some(v);
-                }
+        let read = match account::kv_read(&agent, &creds, "ratings") {
+            Ok(Some(text)) => serde_json::from_str::<Value>(&text).ok().filter(Value::is_object),
+            // No ratings yet: an empty one, so the next title page does not ask again.
+            Ok(None) => Some(json!({})),
+            Err(_) => None,
+        };
+        if let (Some(v), Ok(mut d)) = (read, doc().lock()) {
+            if d.is_none() {
+                *d = Some(v);
             }
         }
     });
@@ -44,9 +48,9 @@ pub fn of(kind: &str, id: &str) -> u8 {
 
 fn record(item: &Item, stars: u8, at: f64) -> Value {
     if stars == 0 {
-        json!({ "removed": true, "at": at })
+        json!({ "removed": true, "at": at as i64 })
     } else {
-        json!({ "type": item.kind, "id": item.id, "name": item.name, "poster": item.poster, "shape": "poster", "rating": stars, "at": at })
+        json!({ "type": item.kind, "id": item.id, "name": item.name, "poster": item.poster, "shape": "poster", "rating": stars, "at": at as i64 })
     }
 }
 

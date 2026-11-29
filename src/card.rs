@@ -136,8 +136,7 @@ fn draw_art(r: &mut Renderer, part: f32, shown: Option<(u32, f32)>, x: f32, y: f
     if let Some((tex, a)) = shown {
         r.image(tex, cx * s, cy * s, w * s, h * s, rad, [0.0, 0.0, 1.0, 1.0], alpha(WHITE, a));
     }
-    // `.thumb`'s faint inner edge.
-    r.ring(cx * s, cy * s, w * s, h * s, rad, (1.0 * s).max(1.0), [255, 255, 255, 20]);
+    // (The og's faint inner edge, 8 % white, is left out: on a TV's GPU a ring costs its whole card in fill.)
     if part > 0.0 {
         // `.prog`: 8 px in from the sides and the foot, 4 tall, white on a quarter white.
         let (bx, by, bw) = ((cx + 8.0) * s, (cy + h - 12.0) * s, (w - 16.0) * s);

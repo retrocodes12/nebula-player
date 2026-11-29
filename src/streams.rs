@@ -3,6 +3,7 @@
 //! cards. Every add-on that offers streams is asked at once and its rows appear
 //! as it answers. OK plays a row.
 mod launch;
+mod resume;
 pub use launch::note_brief;
 mod link;
 mod look;
@@ -225,26 +226,6 @@ impl Streams {
         }
     }
 
-    /// Continue Watching's way in (the og's): a half-watched film or episode opens its streams to go on. An episode's
-    /// show is looked up meanwhile, so the next one can follow it (`series`, filled when it comes).
-    pub fn resume(item: &crate::addon::Item, sv: &Services) -> Streams {
-        let show_id = item.id.split(':').next().unwrap_or("").to_string();
-        let parts: Vec<&str> = item.id.split(':').collect();
-        let episode = match (item.kind.as_str(), parts.get(1), parts.get(2)) {
-            ("series", Some(se), Some(ep)) => format!("S{se}E{ep} \u{b7} {}", item.name),
-            _ => String::new(),
-        };
-        let watch = Watch { kind: item.kind.clone(), id: item.id.clone(), name: item.name.clone(), poster: item.poster.clone(), back: item.background.clone() };
-        let mut me = Streams::new(watch, &item.year, &episode, None, sv);
-        if !episode.is_empty() {
-            let (tx, rx) = channel();
-            let show = crate::addon::Item { id: show_id, ..item.clone() };
-            addon::fetch_meta(sv.agent.clone(), sv.addons.clone(), show, tx);
-            me.show_rx = Some(rx);
-        }
-        me
-    }
-
     /// A title the TV's home app (Shelf) sends to play (`{type, id, name, poster, background}`).
     pub fn from_shelf(t: &serde_json::Value, sv: &Services) -> Streams {
         let text = |k: &str| t[k].as_str().unwrap_or("").to_string();
@@ -360,7 +341,9 @@ impl Screen for Streams {
         let opened = *self.opened.get_or_insert(sv.now);
         // The card has said what it chose: now it plays (unless the viewer took over meanwhile).
         if let Some((i, at)) = self.chosen {
-            if self.touched || sv.now - at < launch::SAY_CHOSEN {
+            // An episode from Continue Watching waits for its show (4 s at most), so the next episode can follow it.
+            let show_wait = self.show_rx.is_some() && sv.now - at < launch::SAY_CHOSEN + 4.0;
+            if self.touched || sv.now - at < launch::SAY_CHOSEN || show_wait {
                 if self.touched {
                     self.chosen = None;
                     crate::player::cool();
@@ -494,31 +477,4 @@ pub(super) const RECHECK: u64 = 3;
 const BACK: u64 = 4;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn symbols_the_font_cannot_draw_leave_no_holes() {
-        assert_eq!(plain("👤 154 💾 53.75 GB ⚙️ TorrentGalaxy"), "154 53.75 GB TorrentGalaxy");
-        assert_eq!(plain("[TB⚡] Comet 4K"), "[TB ] Comet 4K");
-        assert_eq!(plain("Ein Film · größer"), "Ein Film · größer");
-        // Other scripts keep every mark they are written with.
-        assert_eq!(plain("ക്ഷേത്രം 🎬 1080p"), "ക്ഷേത്രം 1080p");
-    }
-
-    #[test]
-    fn a_card_says_what_the_release_is_the_og_way() {
-        let st = Stream { name: "Torrentio\n4k DV | HDR".into(), title: "The.Film.2008.UHD.BluRay.2160p.TrueHD.5.1.DV.HEVC.REMUX-GRP.mkv\n👤 154 💾 53.75 GB ⚙️ TorrentGalaxy".into(), url: "https://x".into(), ..Stream::default() };
-        let row = look::row_of(st, "Torrentio");
-        assert_eq!((row.res, row.title.as_str(), row.tags.as_str(), row.size.as_str(), row.seeds.as_str()), ("4K", "The Film 2008", "\u{b7} BDRemux \u{b7} HEVC", "53.75 GB", "154"));
-        assert_eq!(row.badges, ["dolby_vision", "truehd"]);
-        assert_eq!(row.pills, ["Torrentio", "TorrentGalaxy"]);
-        // A debrid add-on's own marker is a pill of its own.
-        let cached = look::row_of(Stream { name: "[RD+] Torrentio\n4k".into(), title: "Film.2024.2160p.WEB-DL.DDP5.1.mkv\n💾 20 GB".into(), url: "https://x".into(), ..Stream::default() }, "Torrentio");
-        assert_eq!(cached.pills, ["Torrentio", "[RD+]"]);
-        assert_eq!(look::own_words("Comet | 4K", "Comet"), "4K");
-        // A row that opens a page is a link row.
-        let page = look::row_of(Stream { name: "Fixture\nSite".into(), title: "Watch on the site".into(), link: "https://example.org".into(), ..Stream::default() }, "F");
-        assert_eq!(page.page, Some(("Fixture Site".to_string(), "Watch on the site".to_string())));
-    }
-}
+mod tests;

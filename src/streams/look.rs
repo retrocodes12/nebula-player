@@ -194,8 +194,6 @@ impl Streams {
             r.rrect(LIST_X * s, top * s, LIST_W * s, h * s, 16.0 * s, if lit { theme::L2 } else { theme::L1 });
             if lit {
                 r.ring((LIST_X - 3.0) * s, (top - 3.0) * s, (LIST_W + 6.0) * s, (h + 6.0) * s, 19.0 * s, 3.0 * s, WHITE);
-            } else {
-                r.ring(LIST_X * s, top * s, LIST_W * s, h * s, 16.0 * s, (1.0 * s).max(1.0), [255, 255, 255, 15]);
             }
             let (x0, right) = (LIST_X + 26.0, LIST_X + LIST_W - 28.0);
             if let Some((name, words)) = &row.page {
