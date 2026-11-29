@@ -20,35 +20,41 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 
 const BACKDROP: u64 = 1;
-/// The list on the right: its left edge, width, the tabs' line and where the rows start and stop.
-const LIST_X: f32 = 760.0;
-const LIST_W: f32 = 1064.0;
-const TABS_Y: f32 = 80.0;
-const LIST_Y: f32 = 196.0;
-const LIST_END: f32 = 1040.0;
-/// A row, and the gap under it.
-const ROW_H: f32 = 92.0;
-const PITCH: f32 = ROW_H + 8.0;
+/// The og's list (`#streamList`): its left edge and width, under the 400 px hero.
+const LIST_X: f32 = 136.0;
+const LIST_W: f32 = 1600.0;
+const HERO_H: f32 = 400.0;
+/// Cards are this far apart (`.sgrp { gap: 10px }`).
+const GAP: f32 = 10.0;
 
 struct Row {
     stream: Stream,
     addon: String,
-    /// "4K", "1080p"…, for the player's line and the row's first column.
+    /// "4K", "1080p"…, for the player's line and the card's plate.
     res: &'static str,
     /// Its only sound is DTS, which this TV plays in silence.
     silent: bool,
-    /// What the release is ("BDRemux HEVC"), else the add-on's own name for the row.
-    head: String,
-    /// The facts line: its marks, its seeds, the add-on's own words.
-    facts: String,
+    /// The card's title: the release's, read from its file name, else the add-on's own name for the row.
+    title: String,
+    /// "· BDRemux · HEVC" after the title.
+    tags: String,
+    /// The og's badge pictures (`crate::badges`).
+    badges: Vec<&'static str>,
     size: String,
-    /// The release's full name, for the focused row's details on the left.
-    full: String,
+    seeds: String,
+    /// The add-on, the add-on's own words, the service inside it: a pill each.
+    pills: Vec<String>,
+    /// The file's name at the card's foot.
+    file: String,
+    /// A row that opens a page rather than plays (the og's link row): its name and words.
+    page: Option<(String, String)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Focus {
-    /// A chip: 0 = ask again, 1 = All, 2.. = an add-on.
+    /// The round back button.
+    Back,
+    /// A chip: 0 = ask again, 1 = All, 2.. = an add-on (shown only when two add-ons or more sent streams).
     Chip(usize),
     /// A card, by its place among the shown ones.
     Card(usize),
@@ -119,23 +125,41 @@ impl Streams {
         Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, chip_scroll: 0.0, notice: (String::new(), 0.0), title: Vec::new(), pics, opened: None, picked: false, asked, chosen: None, shelf: false, played: false, failed: Vec::new(), retry: false, order: Vec::new(), link: None }
     }
 
-    /// The rows the chosen chip lets through, with their place in the whole list.
+    /// The rows the chosen chip lets through, with their place in the whole list. A row that can neither play
+    /// nor open a page (a torrent with no link service) is not shown, as the og's TV list does not.
     fn shown(&self) -> Vec<usize> {
-        self.order.iter().copied().filter(|i| self.only.as_ref().map_or(true, |a| &self.rows[*i].addon == a)).collect()
+        self.order.iter().copied().filter(|i| self.only.as_ref().map_or(true, |a| &self.rows[*i].addon == a) && (!self.rows[*i].stream.url.is_empty() || self.rows[*i].page.is_some())).collect()
     }
 
-    /// Where a shown card starts, from the top of the list.
-    fn top_of(&self, shown: &[usize], at: usize) -> f32 {
-        let _ = shown;
-        at as f32 * PITCH
+    /// The add-on chips show only when two add-ons or more sent streams (the og's `updateStreamFilters`).
+    fn chips_shown(&self) -> bool {
+        self.addons.len() >= 2
     }
 
-    fn follow(&mut self) {
-        if let Focus::Card(at) = self.focus {
-            let shown = self.shown();
-            // The focused row stays within the list, three rows from its top once the list has scrolled.
-            self.target = if at < shown.len() { (self.top_of(&shown, at) - 3.0 * PITCH).max(0.0) } else { 0.0 };
+    /// Where the list starts on the page: under the hero, and under the chips when they show.
+    fn list_y(&self) -> f32 {
+        if self.chips_shown() { HERO_H + 79.0 } else { HERO_H + 6.0 }
+    }
+
+    /// Where a shown card starts on the page, and how tall it is.
+    fn card_at(&self, shown: &[usize], at: usize) -> (f32, f32) {
+        let mut y = self.list_y();
+        for i in shown.iter().take(at) {
+            y += look::height(&self.rows[*i]) + GAP;
         }
+        (y, shown.get(at).map_or(0.0, |i| look::height(&self.rows[*i])))
+    }
+
+    /// The page scrolls so the lit card shows whole (the og's scrolling into view, 20 px from the edges).
+    fn follow(&mut self) {
+        let shown = self.shown();
+        self.target = match self.focus {
+            Focus::Card(at) if at > 0 => {
+                let (top, h) = self.card_at(&shown, at);
+                self.target.max(top + h - 1060.0).min(top - 20.0).max(0.0)
+            }
+            _ => 0.0,
+        };
     }
 
     fn ask_again(&mut self, sv: &Services) {
@@ -212,6 +236,10 @@ impl Streams {
 }
 
 impl Screen for Streams {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Inherit
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         // The launch card is up: a press means the viewer chooses (Back still leaves).
         if self.launching(sv) && !matches!(b, Button::Back | Button::Exit) {
@@ -224,12 +252,18 @@ impl Screen for Streams {
             return Nav::Stay;
         }
         let shown = self.shown();
+        let chips = self.chips_shown();
         match (self.focus, b) {
             (_, Button::Back | Button::Exit) => return if self.shelf { Nav::Quit } else { Nav::Pop },
+            (Focus::Back, Button::Ok) => return if self.shelf { Nav::Quit } else { Nav::Pop },
+            (Focus::Back, Button::Down) if chips => self.focus = Focus::Chip(1),
+            (Focus::Back, Button::Down) if !shown.is_empty() => self.focus = Focus::Card(0),
+            (Focus::Back | Focus::Card(_) | Focus::Chip(0), Button::Left) => return Nav::Rail,
             (Focus::Card(at), Button::Down) if at + 1 < shown.len() => self.focus = Focus::Card(at + 1),
             (Focus::Card(at), Button::Up) if at > 0 => self.focus = Focus::Card(at - 1),
-            // Up from the first card goes to the chips, onto the one in force.
-            (Focus::Card(_), Button::Up) => self.focus = Focus::Chip(self.only.as_ref().and_then(|a| self.addons.iter().position(|x| x == a)).map_or(1, |i| i + 2)),
+            // Up from the first card goes to the chips, onto the one in force, or to the back button.
+            (Focus::Card(_), Button::Up) if chips => self.focus = Focus::Chip(self.only.as_ref().and_then(|a| self.addons.iter().position(|x| x == a)).map_or(1, |i| i + 2)),
+            (Focus::Card(_) | Focus::Chip(_), Button::Up) => self.focus = Focus::Back,
             (Focus::Card(at), Button::Ok) => {
                 if let Some(row) = shown.get(at).map(|i| &self.rows[*i]) {
                     if !row.stream.link.is_empty() {
@@ -324,7 +358,7 @@ impl Screen for Streams {
                     }
                     let focused = match self.focus {
                         Focus::Card(at) => self.shown().get(at).map(|i| self.rows[*i].stream.url.clone()),
-                        Focus::Chip(_) => None,
+                        Focus::Chip(_) | Focus::Back => None,
                     };
                     self.addons.push(addon.clone());
                     for stream in streams {
@@ -385,6 +419,7 @@ impl Screen for Streams {
             _ if self.link.is_some() => return false,
             CARD if n < self.shown().len() => Focus::Card(n),
             CHIP if n < self.addons.len() + 2 => Focus::Chip(n),
+            BACK => Focus::Back,
             _ => return false,
         };
         let changed = to != self.focus;
@@ -397,6 +432,7 @@ impl Screen for Streams {
 const CARD: u64 = 1;
 const CHIP: u64 = 2;
 pub(super) const RECHECK: u64 = 3;
+const BACK: u64 = 4;
 
 #[cfg(test)]
 mod tests {
@@ -412,17 +448,18 @@ mod tests {
     }
 
     #[test]
-    fn a_row_says_what_the_release_is_once() {
+    fn a_card_says_what_the_release_is_the_og_way() {
         let st = Stream { name: "Torrentio\n4k DV | HDR".into(), title: "The.Film.2008.UHD.BluRay.2160p.TrueHD.5.1.DV.HEVC.REMUX-GRP.mkv\n👤 154 💾 53.75 GB ⚙️ TorrentGalaxy".into(), url: "https://x".into(), ..Stream::default() };
         let row = look::row_of(st, "Torrentio");
-        assert_eq!((row.res, row.head.as_str(), row.size.as_str()), ("4K", "BDRemux  HEVC", "53.75 GB"));
-        assert_eq!(row.facts, "DV \u{b7} HDR \u{b7} TRUEHD \u{b7} 154 SEEDS \u{b7} TORRENTGALAXY");
-        // A debrid add-on's own marker stays; its name and the bare bar go.
+        assert_eq!((row.res, row.title.as_str(), row.tags.as_str(), row.size.as_str(), row.seeds.as_str()), ("4K", "The Film 2008", "\u{b7} BDRemux \u{b7} HEVC", "53.75 GB", "154"));
+        assert_eq!(row.badges, ["dolby_vision", "truehd"]);
+        assert_eq!(row.pills, ["Torrentio", "TorrentGalaxy"]);
+        // A debrid add-on's own marker is a pill of its own.
         let cached = look::row_of(Stream { name: "[RD+] Torrentio\n4k".into(), title: "Film.2024.2160p.WEB-DL.DDP5.1.mkv\n💾 20 GB".into(), url: "https://x".into(), ..Stream::default() }, "Torrentio");
-        assert!(cached.facts.starts_with("[RD+]"), "{}", cached.facts);
+        assert_eq!(cached.pills, ["Torrentio", "[RD+]"]);
         assert_eq!(look::own_words("Comet | 4K", "Comet"), "4K");
-        assert_eq!(look::spaced("Film.2024.TrueHD.7.1.Atmos_DV.mkv"), "Film 2024 TrueHD 7.1 Atmos DV mkv");
-        let dead = look::row_of(Stream { name: "Fixture\nTorrent".into(), note: "A torrent: it needs a link service to play here", ..Stream::default() }, "F");
-        assert_eq!((dead.head.as_str(), dead.facts.as_str()), ("Fixture Torrent", "A TORRENT: IT NEEDS A LINK SERVICE TO PLAY HERE"));
+        // A row that opens a page is a link row.
+        let page = look::row_of(Stream { name: "Fixture\nSite".into(), title: "Watch on the site".into(), link: "https://example.org".into(), ..Stream::default() }, "F");
+        assert_eq!(page.page, Some(("Fixture Site".to_string(), "Watch on the site".to_string())));
     }
 }

@@ -31,6 +31,10 @@ impl Library {
 }
 
 impl Screen for Library {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Here(crate::rail::Entry::Library)
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         if matches!(b, Button::Back | Button::Exit) {
             return Nav::Pop;

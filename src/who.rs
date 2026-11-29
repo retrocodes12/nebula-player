@@ -3,8 +3,8 @@
 use crate::account;
 use crate::gl;
 use crate::render::{Color, Renderer, BLACK, WHITE};
-use crate::text::{Text, MEDIUM, REGULAR, SEMIBOLD};
-use crate::ui::{px, Button, Nav, Screen, Services, INK_DIM, INK_FAINT};
+use crate::text::{Text, BOLD, SEMIBOLD};
+use crate::ui::{px, Button, Nav, Screen, Services};
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -94,6 +94,8 @@ pub struct Who {
     /// Each profile's picture as a texture (0 = none).
     faces: Vec<u32>,
     drawn: bool,
+    /// The focus is on "Manage Profiles" under the circles.
+    manage: bool,
 }
 
 impl Who {
@@ -101,7 +103,7 @@ impl Who {
         let list = sv.profiles.lock().map(|p| p.clone()).unwrap_or_default();
         let here = account::viewer().0;
         let at = list.iter().position(|p| p.id == here).unwrap_or(0);
-        Who { faces: vec![0; list.len()], list, at, pin: None, drawn: false }
+        Who { faces: vec![0; list.len()], list, at, pin: None, drawn: false, manage: false }
     }
 
     fn pick(&self) -> Nav {
@@ -148,10 +150,20 @@ impl Screen for Who {
             }
             return Nav::Stay;
         }
+        if self.manage {
+            match b {
+                Button::Up => self.manage = false,
+                Button::Back | Button::Exit => return Nav::Pop,
+                Button::Ok => return Nav::Push(Box::new(crate::profiles::Profiles::new())),
+                _ => {}
+            }
+            return Nav::Stay;
+        }
         match b {
             Button::Back | Button::Exit => return Nav::Pop,
             Button::Left if self.at > 0 => self.at -= 1,
             Button::Right if self.at + 1 < self.list.len() => self.at += 1,
+            Button::Down => self.manage = true,
             Button::Ok => {
                 if self.list.get(self.at).is_some_and(|p| p.lock.is_some()) {
                     self.pin = Some(Pin { typed: String::new(), key: 4, wrong_until: 0.0 });
@@ -186,41 +198,61 @@ impl Screen for Who {
     fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
         let s = sv.s;
         self.drawn = true;
+        // `#who` the og's way: the mark, the question, a circle per profile (its colour at a fifth, a ring of it,
+        // its picture or initial in it; the lit one inside a white ring), names under, "Manage Profiles" below.
+        let mark = "Nebula";
+        let mw = t.width(BOLD, px(34.0, s), mark) / s;
+        let mx = 960.0 - (16.0 + 8.0 + mw) / 2.0;
+        t.draw(r, BOLD, px(22.0, s), mx * s, 274.0 * s, "\u{25c6}", crate::theme::accent());
+        t.draw(r, BOLD, px(34.0, s), (mx + 24.0) * s, 272.0 * s, mark, WHITE);
         let title = "Who's watching?";
-        let w = t.width(SEMIBOLD, px(crate::theme::TITLE, s), title);
-        let ew = t.width(crate::text::MONO, px(crate::theme::FACTS, s), "NEBULA");
-        t.draw(r, crate::text::MONO, px(crate::theme::FACTS, s), 960.0 * s - ew / 2.0, 236.0 * s, "NEBULA", crate::theme::accent());
-        t.draw(r, SEMIBOLD, px(crate::theme::TITLE, s), 960.0 * s - w / 2.0, 300.0 * s, title, WHITE);
-        // Six fit one line: the circles shrink when there are more than three.
+        let w = t.width(BOLD, px(46.0, s), title);
+        t.draw(r, BOLD, px(46.0, s), 960.0 * s - w / 2.0, 354.2 * s, title, WHITE);
+        // Six fit one line: the tiles shrink when there are more than three (`#who.many`).
         let n = self.list.len().max(1) as f32;
-        let (d, gap) = if n > 3.0 { (190.0, 56.0) } else { (222.0, 72.0) };
-        let x0 = 960.0 - (n * d + (n - 1.0) * gap) / 2.0;
+        let (tile, gap, av, mono, letter) = if n > 3.0 { (210.0, 60.0, 192.0, 174.0, 72.0) } else { (250.0, 100.0, 222.0, 204.0, 84.0) };
+        let x0 = 960.0 - (n * tile + n * gap) / 2.0 + gap / 2.0;
+        let top = 424.0;
         for (i, p) in self.list.iter().enumerate() {
-            let (x, y, lit) = (x0 + i as f32 * (d + gap), 420.0, i == self.at && self.pin.is_none());
-            r.rrect(x * s, y * s, d * s, d * s, d / 2.0 * s, p.color);
-            crate::point::spot(x * s, y * s, d * s, (d + 70.0) * s, crate::point::id(1, i as u64));
+            let lit = i == self.at && self.pin.is_none() && !self.manage;
+            let cx = x0 + i as f32 * (tile + gap) + tile / 2.0;
+            let (ax, ay) = (cx - av / 2.0, top);
+            crate::point::spot((cx - tile / 2.0) * s, top * s, tile * s, (av + 80.0) * s, crate::point::id(1, i as u64));
             if lit {
-                r.ring((x - 10.0) * s, (y - 10.0) * s, (d + 20.0) * s, (d + 20.0) * s, (d / 2.0 + 10.0) * s, 6.0 * s, WHITE);
+                r.ring(ax * s, ay * s, av * s, av * s, av / 2.0 * s, 6.0 * s, WHITE);
+            } else if i == self.at {
+                r.ring(ax * s, ay * s, av * s, av * s, av / 2.0 * s, 6.0 * s, [255, 255, 255, 51]);
             }
+            let (mx, my) = (cx - mono / 2.0, ay + (av - mono) / 2.0);
+            r.rrect(mx * s, my * s, mono * s, mono * s, mono / 2.0 * s, crate::render::alpha(p.color, 0.2));
+            r.ring(mx * s, my * s, mono * s, mono * s, mono / 2.0 * s, 2.0 * s, crate::render::alpha(p.color, 0.6));
+            let cy = ay + av / 2.0;
             if self.faces[i] != 0 {
-                let f = 120.0;
-                r.glyph(self.faces[i], (x + (d - f) / 2.0) * s, (y + (d - f) / 2.0) * s, f * s, f * s, [0.0, 0.0, 1.0, 1.0], WHITE);
+                let f = mono * 112.0 / 204.0;
+                r.glyph(self.faces[i], (cx - f / 2.0) * s, (cy - f / 2.0) * s, f * s, f * s, [0.0, 0.0, 1.0, 1.0], p.color);
             } else {
-                let letter: String = p.name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-                let lw = t.width(SEMIBOLD, px(84.0, s), &letter);
-                t.draw(r, SEMIBOLD, px(84.0, s), (x + d / 2.0) * s - lw / 2.0, (y + d / 2.0 + 30.0) * s, &letter, WHITE);
+                let l: String = p.name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+                let lw = t.width(BOLD, px(letter, s), &l);
+                t.draw(r, BOLD, px(letter, s), cx * s - lw / 2.0, (cy + letter * 0.36) * s, &l, p.color);
             }
-            let name = t.ellipsis(MEDIUM, px(crate::theme::BODY, s), &p.name, (d + gap - 16.0) * s, false);
-            let nw = t.width(MEDIUM, px(crate::theme::BODY, s), &name);
-            t.draw(r, MEDIUM, px(crate::theme::BODY, s), (x + d / 2.0) * s - nw / 2.0, (y + d + 56.0) * s, &name, if lit { WHITE } else { INK_DIM });
+            let name = t.ellipsis(SEMIBOLD, px(24.0, s), &p.name, tile * s, false);
+            let nw = t.width(SEMIBOLD, px(24.0, s), &name);
+            t.draw(r, SEMIBOLD, px(24.0, s), cx * s - nw / 2.0, (ay + av + 18.0 + 24.1) * s, &name, WHITE);
             if p.lock.is_some() {
-                let lw = t.width(crate::text::MONO, px(crate::theme::FACTS, s), "PIN");
-                t.draw(r, crate::text::MONO, px(crate::theme::FACTS, s), (x + d / 2.0) * s - lw / 2.0, (y + d + 90.0) * s, "PIN", INK_FAINT);
+                crate::vicon::draw(r, &crate::vicon::LOCK, cx * s, (ay + av + 18.0 + 31.0 + 6.0 + 12.0) * s, 22.0 * s, crate::theme::INK2);
             }
         }
-        let note = "Each profile keeps its own Continue Watching, resume points, My List, add-ons and settings.";
-        let nw = t.width(REGULAR, px(crate::theme::SMALL, s), note);
-        t.draw(r, REGULAR, px(crate::theme::SMALL, s), 960.0 * s - nw / 2.0, 870.0 * s, note, INK_FAINT);
+        // "Manage Profiles" (`.who-btn`): an outlined pill, lit with the og's soft ring.
+        let words = "Manage Profiles";
+        let bw = t.width(SEMIBOLD, px(22.0, s), words) / s + 80.0;
+        let (bx, by, bh) = (960.0 - bw / 2.0, 781.0, 62.0);
+        r.ring(bx * s, by * s, bw * s, bh * s, bh / 2.0 * s, (1.0 * s).max(1.0), [255, 255, 255, 26]);
+        if self.manage {
+            r.rrect(bx * s, by * s, bw * s, bh * s, bh / 2.0 * s, [255, 255, 255, 30]);
+            r.ring((bx - 3.0) * s, (by - 3.0) * s, (bw + 6.0) * s, (bh + 6.0) * s, (bh / 2.0 + 3.0) * s, 3.0 * s, WHITE);
+        }
+        t.draw(r, SEMIBOLD, px(22.0, s), (bx + 40.0) * s, (by + 16.0 + 22.1) * s, words, if self.manage { WHITE } else { crate::theme::INK2 });
+        crate::point::spot(bx * s, by * s, bw * s, bh * s, crate::point::id(3, 0));
 
         let Some(pin) = &self.pin else { return };
         r.fill(0.0, 0.0, 1920.0 * s, 1080.0 * s, [0, 0, 0, 252]);
@@ -252,7 +284,8 @@ impl Screen for Who {
         let at = crate::point::n(id) as usize;
         match (crate::point::zone(id), &mut self.pin) {
             (2, Some(pin)) if at < PAD.len() && pin.key != at => pin.key = at,
-            (1, None) if at < self.list.len() && self.at != at => self.at = at,
+            (1, None) if at < self.list.len() && (self.at != at || self.manage) => (self.at, self.manage) = (at, false),
+            (3, None) if !self.manage => self.manage = true,
             _ => return false,
         }
         true

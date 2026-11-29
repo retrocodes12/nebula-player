@@ -102,6 +102,10 @@ impl Pc {
 }
 
 impl Screen for Pc {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Inherit
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         if matches!(b, Button::Back | Button::Exit) {
             return Nav::Pop;

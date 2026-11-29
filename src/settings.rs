@@ -227,6 +227,10 @@ impl Settings {
 }
 
 impl Screen for Settings {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Here(crate::rail::Entry::Settings)
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         self.held = false;
         if let Some((key, at)) = self.choosing {

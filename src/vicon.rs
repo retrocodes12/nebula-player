@@ -41,6 +41,36 @@ pub const SLEEP: Icon = Icon { name: "sleep", stroke: 1.9, parts: &[Path("M19.5 
 pub const PARTY: Icon = Icon { name: "party", stroke: 1.9, parts: &[Circle(9.0, 8.0, 3.2, false), Path("M3.2 19a5.8 5.8 0 0 1 11.6 0", false), Path("M15.5 5.3a3.2 3.2 0 0 1 0 5.4M16.8 13.6a5.8 5.8 0 0 1 4 5.4", false)] };
 pub const PICTURE: Icon = Icon { name: "picture", stroke: 2.0, parts: &[Path("M8 4H4v4M16 4h4v4M8 20H4v-4M16 20h4v-4", false)] };
 pub const CHAPTERS: Icon = Icon { name: "chapters", stroke: 1.9, parts: &[Path("M4 6h16M4 12h10M4 18h13", false)] };
+/// Ask the add-ons again (the og's `chip-ico` arrow).
+pub const REFRESH: Icon = Icon { name: "refresh", stroke: 2.0, parts: &[Path("M20 12a8 8 0 1 1-2.34-5.66", false), Path("M20 4v5h-5", false)] };
+/// A link that opens outside (`.slink svg`).
+pub const OPEN: Icon = Icon { name: "open", stroke: 2.0, parts: &[Path("M14 4h6v6", false), Path("M20 4l-9 9", false), Path("M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5", false)] };
+/// A rating star (`.det-rate .star`).
+pub const STAR: Icon = Icon { name: "star", stroke: 0.0, parts: &[Path("M12 2.6l2.94 5.96 6.58.96-4.76 4.64 1.12 6.55L12 17.62l-5.88 3.09 1.12-6.55L2.48 9.52l6.58-.96z", true)] };
+/// A profile's lock (`.who-lk`).
+pub const LOCK: Icon = Icon {
+    name: "lock",
+    stroke: 0.0,
+    parts: &[Path("M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2zm-7-2a2 2 0 0 1 4 0v2h-4V7zm2 10.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z", true)],
+};
+/// The rail's icons (the og's `#rail` SVGs).
+pub const HOME: Icon = Icon { name: "home", stroke: 2.0, parts: &[Path("M3 10.5 12 3l9 7.5", false), Path("M5 9.5V21h14V9.5", false)] };
+pub const GUIDE: Icon = Icon { name: "guide", stroke: 2.0, parts: &[Rect(3.0, 4.0, 18.0, 16.0, 2.0, false), Path("M3 9h18M9 9v11M15 13h3M15 16h3", false)] };
+pub const SEARCH: Icon = Icon { name: "search", stroke: 2.0, parts: &[Circle(11.0, 11.0, 7.0, false), Path("m20 20-3.8-3.8", false)] };
+pub const LIBRARY: Icon = Icon { name: "library", stroke: 2.0, parts: &[Path("M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1Z", false)] };
+pub const ADDONS: Icon = Icon {
+    name: "addons",
+    stroke: 2.0,
+    parts: &[Rect(3.0, 3.0, 7.0, 7.0, 1.5, false), Rect(14.0, 3.0, 7.0, 7.0, 1.5, false), Rect(3.0, 14.0, 7.0, 7.0, 1.5, false), Path("M17.5 14v7M14 17.5h7", false)],
+};
+pub const SETTINGS: Icon = Icon {
+    name: "settings",
+    stroke: 2.0,
+    parts: &[
+        Circle(12.0, 12.0, 3.2, false),
+        Path("M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.98 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.98a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.22.63.8 1.05 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.97Z", false),
+    ],
+};
 pub const CHECK: Icon = Icon { name: "check", stroke: 2.4, parts: &[Path("M5 12.5l4.5 4.5L19 7.5", false)] };
 
 thread_local! {

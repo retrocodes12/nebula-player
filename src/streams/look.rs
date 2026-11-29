@@ -1,190 +1,270 @@
-//! How the streams page looks: the title on the left over its backdrop, with the
-//! focused stream's full release name under it; on the right the add-ons as tabs
-//! over a dense list, one row per stream: its resolution, what the release is,
-//! its facts line, its size. About eight rows show at once.
-use super::{plain, Focus, Row, Streams, BACKDROP, LIST_END, LIST_W, LIST_X, LIST_Y, PITCH, ROW_H, TABS_Y, CARD, CHIP};
+//! How the streams page looks, the og's way on a TV (`#view-streams` with release
+//! cards): the title's backdrop across the top 400 px with what is playing over it
+//! (season and episode, its name, the show, how many streams); the add-ons as chips
+//! when two or more answered; then a card per stream: its title and what the release
+//! is, its size and seeds, its quality plate and badge pictures, who has it in pills
+//! and a play disc, and the file's name at its foot. A row that opens a page is a
+//! plain link row.
+use super::{plain, Focus, Row, Streams, BACK, BACKDROP, CARD, CHIP, GAP, HERO_H, LIST_W, LIST_X};
 use crate::addon::Stream;
 use crate::release;
-use crate::render::Renderer;
-use crate::text::{Text, MEDIUM, REGULAR, SEMIBOLD};
-use crate::theme::{self, BODY, FACTS, HEAD, INK, INK2, INK3, SMALL, TITLE};
+use crate::render::{alpha, Renderer, BLACK, WHITE};
+use crate::text::{Text, BOLD, MEDIUM, MONO, REGULAR, SEMIBOLD};
+use crate::theme::{self, INK, INK2, INK3};
 use crate::ui::{px, Services};
 
 /// The add-on's own words for a row, without what the row already shows: its resolution and marks, the
 /// add-on's name, and bare punctuation ("[RD+] Torrentio 4k" → "[RD+]"; "Comet | 4K" → "").
 pub(super) fn own_words(label: &str, addon: &str) -> String {
-    let named: Vec<String> = addon.to_lowercase().split_whitespace().map(str::to_string).collect();
-    label.split_whitespace().filter(|w| w.chars().any(|c| c.is_alphanumeric()) && !named.contains(&w.to_lowercase())).collect::<Vec<_>>().join(" ")
+    // The add-on's whole name goes (the og's `cleanStreamName`): "Fixture" stays for "Fixture Streams".
+    let lower = label.to_lowercase();
+    let label = match lower.find(&addon.to_lowercase()).filter(|_| !addon.is_empty()) {
+        Some(at) => format!("{} {}", &label[..at], &label[at + addon.len()..]),
+        None => label.to_string(),
+    };
+    label.split_whitespace().filter(|w| w.chars().any(|c| c.is_alphanumeric())).collect::<Vec<_>>().join(" ")
 }
 
-/// Where a release line names its source ("⚙️ TorrentGalaxy").
-fn source_of(title: &str) -> String {
-    title.split("\u{2699}").nth(1).map(|rest| rest.trim_start_matches('\u{fe0f}').split_whitespace().take(2).collect::<Vec<_>>().join(" ")).unwrap_or_default()
-}
-
-/// A file name read aloud: dots and underscores between words become spaces, a dot inside a number stays ("7.1").
-pub(super) fn spaced(name: &str) -> String {
-    let c: Vec<char> = name.chars().collect();
-    (0..c.len()).map(|i| {
-        let digits = i > 0 && i + 1 < c.len() && c[i - 1].is_ascii_digit() && c[i + 1].is_ascii_digit();
-        if (c[i] == '.' && !digits) || c[i] == '_' { ' ' } else { c[i] }
-    }).collect()
-}
-
-/// A stream row as the list shows it.
+/// A stream row as a card.
 pub(super) fn row_of(stream: Stream, addon: &str) -> Row {
     let rel = release::parse(&stream.name, &stream.title);
     let silent = crate::pick::no_sound(&stream.name, &stream.title, &stream.file);
     let named = plain(&stream.name);
-    let (head, facts) = if stream.url.is_empty() && stream.link.is_empty() {
-        (named, theme::facts(&[stream.note]))
-    } else {
-        let head = if rel.tags.is_empty() { named } else { rel.tags.join("  ") };
-        let seeds = if rel.seeds.is_empty() { String::new() } else { format!("{} seeds", rel.seeds) };
-        // The add-on's own marks first (a cached or debrid marker), then what the release is.
-        let own = if rel.tags.is_empty() { String::new() } else { own_words(&plain(&rel.label), addon) };
-        let source = plain(&source_of(&stream.title));
-        let mut parts: Vec<&str> = vec![&own];
-        parts.extend(rel.marks.iter().copied());
-        parts.push(&seeds);
-        parts.push(&source);
-        if !stream.link.is_empty() {
-            parts.push("opens on your phone");
-        }
-        (head, theme::facts(&parts))
-    };
-    let full = if rel.file.is_empty() { plain(&stream.title) } else { rel.file.clone() };
-    Row { res: rel.res, silent, head, facts, size: rel.size, full, addon: addon.to_string(), stream }
+    let page = (!stream.link.is_empty() && stream.url.is_empty()).then(|| (named.clone(), plain(&stream.title)));
+    let title = if rel.title.is_empty() { named } else { rel.title.clone() };
+    let tags = if rel.tags.is_empty() { String::new() } else { format!("\u{b7} {}", rel.tags.join(" \u{b7} ")) };
+    // Who has it (`rc-pill`): the add-on, the add-on's own words for the row, the service inside it.
+    let mut pills = vec![addon.to_string()];
+    let own = own_words(&plain(&rel.label), addon);
+    if !own.is_empty() && own.chars().count() <= 40 && !title.to_lowercase().contains(&own.to_lowercase()) && own != rel.provider {
+        pills.push(own);
+    }
+    let provider = plain(&rel.provider);
+    if !provider.is_empty() && provider != addon {
+        pills.push(provider);
+    }
+    let file = if rel.file.contains('.') && !rel.file.contains(' ') { rel.file.clone() } else { String::new() };
+    Row { res: rel.res, silent, title, tags, badges: rel.badges, size: rel.size, seeds: rel.seeds, pills, file, page, addon: addon.to_string(), stream }
+}
+
+/// A card's height: its padding, the title line (with the size and seeds beside it), the marks, the pills and
+/// play, the file's name (`.stream.rc` on a TV: 262 with everything).
+pub(super) fn height(row: &Row) -> f32 {
+    if row.page.is_some() {
+        return 98.0;
+    }
+    let top = if row.seeds.is_empty() { 30.4 } else { 55.0 };
+    let marks = if row.res.is_empty() && row.badges.is_empty() { 0.0 } else { 43.0 };
+    let file = if row.file.is_empty() { 0.0 } else { 50.0 };
+    24.0 + top + marks + 70.0 + file + 20.0
 }
 
 impl Streams {
     pub(super) fn paint(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
         let s = sv.s;
-        if let Some((tex, a)) = self.pics.get(BACKDROP, sv.now, sv.frame) {
-            r.image(tex, 0.0, 0.0, 1920.0 * s, 1080.0 * s, 0.0, [0.0, 0.0, 1.0, 1.0], [255, 255, 255, (a * 200.0) as u8]);
+        let oy = -self.scroll;
+        self.paint_hero(r, t, s, sv, oy);
+        if self.chips_shown() {
+            self.paint_chips(r, t, s, oy);
         }
-        // Darker under the list than under the title.
-        r.gradient(0.0, 0.0, 1920.0 * s, 1080.0 * s, [[0, 0, 0, 120], [0, 0, 0, 225], [0, 0, 0, 225], [0, 0, 0, 120]]);
-        r.gradient(0.0, 0.0, 760.0 * s, 1080.0 * s, [[0, 0, 0, 60], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 160]]);
-        self.paint_title(r, t, s);
-        self.paint_tabs(r, t, s);
-        self.paint_rows(r, t, s);
+        self.paint_rows(r, t, s, oy);
         if sv.now < self.notice.1 {
             theme::toast(r, t, s, &self.notice.0);
         }
     }
 
-    fn paint_title(&mut self, r: &mut Renderer, t: &mut Text, s: f32) {
+    fn paint_hero(&mut self, r: &mut Renderer, t: &mut Text, s: f32, sv: &Services, oy: f32) {
+        let (ax, aw) = (80.0, 1840.0);
+        if let Some((tex, a)) = self.pics.get(BACKDROP, sv.now, sv.frame) {
+            let uv = crate::home::cover_uv(16.0 / 9.0, aw, HERO_H, 0.22);
+            r.image(tex, ax * s, oy * s, aw * s, HERO_H * s, 0.0, uv, alpha(WHITE, a));
+        }
+        let k = |a: f32| alpha(BLACK, a);
+        let down = [(0.0, 0.55), (0.26, 0.12), (0.62, 0.55), (0.84, 0.88), (1.0, 1.0)];
+        for p in down.windows(2) {
+            let (y0, y1) = (((oy + HERO_H * p[0].0) * s).round(), ((oy + HERO_H * p[1].0) * s).round());
+            r.gradient((ax * s).round(), y0, (aw * s).round(), y1 - y0, [k(p[0].1), k(p[0].1), k(p[1].1), k(p[1].1)]);
+        }
+        let across = [(0.0, 0.62), (0.55, 0.1), (0.8, 0.0)];
+        for p in across.windows(2) {
+            let (x0, x1) = (((ax + aw * p[0].0) * s).round(), ((ax + aw * p[1].0) * s).round());
+            r.gradient(x0, (oy * s).round(), x1 - x0, (HERO_H * s).round(), [k(p[0].1), k(p[1].1), k(p[1].1), k(p[0].1)]);
+        }
+        // The round back button (`.topbar .iconbtn`).
+        let (bx, by) = (theme::LEFT, 20.0 + oy);
+        r.rrect(bx * s, by * s, 50.0 * s, 50.0 * s, 25.0 * s, theme::FILL);
+        if self.focus == Focus::Back {
+            r.ring((bx - 4.0) * s, (by - 4.0) * s, 58.0 * s, 58.0 * s, 29.0 * s, 4.0 * s, [255, 255, 255, 89]);
+        }
+        crate::point::spot(bx * s, by * s, 50.0 * s, 50.0 * s, crate::point::id(BACK, 0));
+        crate::vicon::draw(r, &crate::vicon::BACK, (bx + 25.0) * s, (by + 25.0) * s, 22.0 * s, WHITE);
+        // What is playing (`.sh-info`), standing on the hero's foot: kick, title, sub, count.
+        let (kick, title, sub) = self.hero_words();
         let x = theme::LEFT;
-        let eyebrow = if self.episode.is_empty() { "Streams".to_string() } else { self.episode.clone() };
-        let eyebrow = t.ellipsis(crate::text::MONO, px(FACTS, s), &eyebrow.to_uppercase(), 540.0 * s, false);
-        r.rrect(x * s, (theme::EYEBROW_Y - 13.0) * s, 4.0 * s, 16.0 * s, 2.0 * s, theme::accent());
-        t.draw(r, crate::text::MONO, px(FACTS, s), (x + 14.0) * s, theme::EYEBROW_Y * s, &eyebrow, INK);
-        if self.title.is_empty() {
-            self.title = t.wrap(SEMIBOLD, px(TITLE, s), &self.watch.name, 560.0 * s, 3);
+        let count = self.count_words();
+        let mut y = HERO_H - 18.0 + oy - 18.2 - if sub.is_empty() { 0.0 } else { 29.0 } - 8.0 - 47.84 - if kick.is_empty() { 0.0 } else { 24.2 };
+        if !kick.is_empty() {
+            t.draw(r, crate::text::KICKER, px(14.0, s), x * s, (y + 14.1) * s, &kick.to_uppercase(), [235, 235, 245, 230]);
+            y += 24.2;
         }
-        let mut y = theme::TITLE_Y;
-        for line in &self.title {
-            t.draw(r, SEMIBOLD, px(TITLE, s), x * s, y * s, line, INK);
-            y += TITLE * 1.15;
+        let title = t.ellipsis(BOLD, px(46.0, s), &title, 1700.0 * s, false);
+        t.draw(r, BOLD, px(46.0, s), x * s, (y + 42.3) * s, &title, INK);
+        y += 47.84;
+        if !sub.is_empty() {
+            t.draw(r, REGULAR, px(19.0, s), x * s, (y + 4.0 + 19.1) * s, &sub, [235, 235, 245, 184]);
+            y += 29.0;
         }
-        theme::draw_facts(r, t, s, x, y + 6.0, &theme::facts(&self.line.split(['•', '·']).collect::<Vec<_>>()), INK2);
-        let shown = self.shown();
-        let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-        let count = if shown.is_empty() { String::new() } else { theme::facts(&[&plural(shown.len(), "stream", "streams"), &plural(self.addons.len(), "add-on", "add-ons")]) };
-        theme::draw_facts(r, t, s, x, y + 40.0, &count, INK3);
-        // The focused stream in full: what the row could only shorten.
-        let Focus::Card(at) = self.focus else { return };
-        let Some(row) = shown.get(at).map(|i| &self.rows[*i]) else { return };
-        let top = 640.0;
-        theme::hairline(r, s, x, top, 560.0);
-        theme::draw_facts(r, t, s, x, top + 40.0, &theme::facts(&[&format!("from {}", row.addon)]), INK);
-        let mut y = top + 84.0;
-        for line in t.wrap(REGULAR, px(SMALL, s), &spaced(&row.full), 560.0 * s, 5) {
-            t.draw(r, REGULAR, px(SMALL, s), x * s, y * s, &line, INK2);
-            y += SMALL * 1.5;
-        }
-        let mut notes: Vec<&str> = Vec::new();
-        if self.last.as_ref().is_some_and(|sig| row.addon == sig.addon && crate::play::matches(&row.stream, sig)) {
-            notes.push("the one you chose last time");
-        }
-        if row.silent {
-            notes.push("no sound on this TV (DTS)");
-        }
-        theme::draw_facts(r, t, s, x, y + 16.0, &theme::facts(&notes), INK3);
+        t.draw(r, MONO, px(14.0, s), x * s, (y + 8.0 + 14.1) * s, &count.to_uppercase(), INK3);
     }
 
-    fn paint_tabs(&mut self, r: &mut Renderer, t: &mut Text, s: f32) {
-        let mut names: Vec<String> = vec![if self.done { "Refresh".to_string() } else { "Asking\u{2026}".to_string() }, "All".to_string()];
-        names.extend(self.addons.iter().cloned());
-        let widths: Vec<f32> = names.iter().map(|n| t.width(MEDIUM, px(BODY, s), n) / s + 36.0 + theme::STEP).collect();
-        if let Focus::Chip(c) = self.focus {
-            // Keep the focused tab inside the list's width.
-            let (start, end) = (widths[..c].iter().sum::<f32>(), widths[..=c].iter().sum::<f32>());
-            self.chip_scroll = self.chip_scroll.min(start).max(end - LIST_W);
-        } else {
-            self.chip_scroll = 0.0;
+    /// The hero's words: an episode's "Season 1 · Episode 1", its name and the show; a film's year and name.
+    fn hero_words(&self) -> (String, String, String) {
+        if let Some((tag, name)) = self.episode.split_once(" \u{b7} ") {
+            let digits = |s: &str| s.parse::<u32>().ok();
+            let kick = tag.strip_prefix('S').and_then(|r| r.split_once('E')).and_then(|(a, b)| Some(format!("Season {} \u{b7} Episode {}", digits(a)?, digits(b)?))).unwrap_or_else(|| tag.to_string());
+            return (kick, name.to_string(), self.watch.name.clone());
         }
+        let year = self.line.split(['\u{2022}', '\u{b7}']).map(str::trim).find(|p| p.len() == 4 && p.bytes().all(|b| b.is_ascii_digit())).unwrap_or("").to_string();
+        (year, self.watch.name.clone(), String::new())
+    }
+
+    fn count_words(&self) -> String {
+        let n = self.shown().iter().filter(|i| self.rows[**i].page.is_none()).count();
+        if n == 0 {
+            return if self.done { String::new() } else { "Asking your add-ons\u{2026}".into() };
+        }
+        format!("{n} stream{}", if n == 1 { "" } else { "s" })
+    }
+
+    /// The add-ons as chips (`#streamFilters`): ask again (an icon), All, one an add-on.
+    fn paint_chips(&mut self, r: &mut Renderer, t: &mut Text, s: f32, oy: f32) {
+        let y = HERO_H + 8.0 + oy;
         let chosen = match &self.only {
             None => 1,
             Some(a) => self.addons.iter().position(|x| x == a).map_or(1, |i| i + 2),
         };
         let focused = match self.focus {
             Focus::Chip(c) => Some(c),
-            Focus::Card(_) => None,
+            _ => None,
         };
-        r.clip(Some([LIST_X * s, (TABS_Y - 10.0) * s, LIST_W * s, 90.0 * s]));
-        theme::tabs(r, t, s, LIST_X - self.chip_scroll, TABS_Y, &names, chosen, focused, &|i| crate::point::id(CHIP, i as u64));
-        r.clip(None);
+        // Ask again: a round chip with the og's arrow.
+        let (cx, cw) = (theme::LEFT, 47.0);
+        r.ring(cx * s, y * s, cw * s, cw * s, cw / 2.0 * s, (1.0 * s).max(1.0), theme::HAIR);
+        if focused == Some(0) {
+            r.ring((cx - 3.0) * s, (y - 3.0) * s, (cw + 6.0) * s, (cw + 6.0) * s, (cw / 2.0 + 3.0) * s, 3.0 * s, WHITE);
+        }
+        crate::vicon::draw(r, &crate::vicon::REFRESH, (cx + cw / 2.0) * s, (y + cw / 2.0) * s, 22.0 * s, if focused == Some(0) { INK } else { INK2 });
+        crate::point::spot(cx * s, y * s, cw * s, cw * s, crate::point::id(CHIP, 0));
+        let mut x = cx + cw + 7.0;
+        let mut names = vec!["All".to_string()];
+        names.extend(self.addons.iter().cloned());
+        for (i, n) in names.iter().enumerate() {
+            let on = chosen == i + 1;
+            let w = theme::chip(r, t, s, x, y, n, on, false, Some(crate::point::id(CHIP, i as u64 + 1)));
+            if focused == Some(i + 1) {
+                r.ring((x - 3.0) * s, (y - 3.0) * s, (w + 6.0) * s, (theme::CHIP_H + 6.0) * s, (theme::CHIP_H / 2.0 + 3.0) * s, 3.0 * s, WHITE);
+            }
+            x += w + 7.0;
+        }
     }
 
-    fn paint_rows(&mut self, r: &mut Renderer, t: &mut Text, s: f32) {
+    fn paint_rows(&mut self, r: &mut Renderer, t: &mut Text, s: f32, oy: f32) {
         let shown = self.shown();
-        r.clip(Some([(LIST_X - 8.0) * s, (LIST_Y - 8.0) * s, (LIST_W + 16.0) * s, (LIST_END - LIST_Y + 8.0) * s]));
+        let mut y = self.list_y() + oy;
         for (at, i) in shown.iter().enumerate() {
-            let y = LIST_Y + at as f32 * PITCH - self.scroll;
-            if y + ROW_H < LIST_Y - 8.0 || y > LIST_END {
+            let row = &self.rows[*i];
+            let h = height(row);
+            let top = y;
+            y += h + GAP;
+            if top > 1080.0 || top + h < 0.0 {
                 continue;
             }
-            let row = &self.rows[*i];
             let lit = self.focus == Focus::Card(at);
-            let dead = row.stream.url.is_empty() && row.stream.link.is_empty();
-            let (ink, ink2) = theme::row(r, s, LIST_X, y, LIST_W, ROW_H, lit);
-            let (ink, ink2) = if dead && !lit { (INK3, INK3) } else { (ink, ink2) };
-            let (top, bottom) = (y.max(LIST_Y - 8.0), (y + ROW_H).min(LIST_END));
-            crate::point::spot(LIST_X * s, top * s, LIST_W * s, (bottom - top) * s, crate::point::id(CARD, at as u64));
-            // The release chosen last time: an accent dot before it.
-            if self.last.as_ref().is_some_and(|sig| row.addon == sig.addon && !dead && crate::play::matches(&row.stream, sig)) {
-                theme::chosen_dot_on(r, s, LIST_X + 14.0, y + ROW_H / 2.0, lit);
+            crate::point::spot(LIST_X * s, top * s, LIST_W * s, h * s, crate::point::id(CARD, at as u64));
+            // The card (`.stream.rc`): grey, a faint edge; lit, lighter grey in a white ring.
+            r.rrect(LIST_X * s, top * s, LIST_W * s, h * s, 16.0 * s, if lit { theme::L2 } else { theme::L1 });
+            if lit {
+                r.ring((LIST_X - 3.0) * s, (top - 3.0) * s, (LIST_W + 6.0) * s, (h + 6.0) * s, 19.0 * s, 3.0 * s, WHITE);
+            } else {
+                r.ring(LIST_X * s, top * s, LIST_W * s, h * s, 16.0 * s, (1.0 * s).max(1.0), [255, 255, 255, 15]);
             }
-            let res = if row.res.is_empty() { "\u{2014}" } else { row.res };
-            t.draw(r, SEMIBOLD, px(HEAD, s), (LIST_X + 30.0) * s, (y + 57.0) * s, res, ink);
-            let cx = LIST_X + 170.0;
-            let room = LIST_W - 170.0 - 230.0;
-            let head = t.ellipsis(MEDIUM, px(BODY, s), &row.head, room * s, false);
-            t.draw(r, MEDIUM, px(BODY, s), cx * s, (y + 40.0) * s, &head, ink);
-            let mut facts = row.facts.clone();
-            if row.silent && !dead {
-                facts = theme::facts(&["no sound here", &facts]);
+            let (x0, right) = (LIST_X + 26.0, LIST_X + LIST_W - 28.0);
+            if let Some((name, words)) = &row.page {
+                // A link row (`.slink`): its name, its words, the open-outside mark.
+                t.draw(r, SEMIBOLD, px(21.0, s), x0 * s, (top + 22.0 + 21.1) * s, name, INK);
+                t.draw(r, REGULAR, px(16.0, s), x0 * s, (top + 22.0 + 31.0 + 16.1) * s, words, INK2);
+                crate::vicon::draw(r, &crate::vicon::OPEN, (right - 7.0) * s, (top + h / 2.0) * s, 18.0 * s, if lit { INK } else { INK2 });
+                continue;
             }
-            let facts = t.ellipsis(crate::text::MONO, px(FACTS, s), &facts, room * s, false);
-            theme::draw_facts(r, t, s, cx, y + 72.0, &facts, ink2);
-            let right = LIST_X + LIST_W - 28.0;
+            let x0 = LIST_X + 28.0;
+            // Its size and seeds at the right (`.s-spec`).
+            let mut room = right - x0;
             if !row.size.is_empty() {
-                let w = t.width(MEDIUM, px(BODY, s), &row.size) / s;
-                t.draw(r, MEDIUM, px(BODY, s), (right - w) * s, (y + 40.0) * s, &row.size, ink);
+                let w = t.width(MONO, px(19.0, s), &row.size) / s;
+                t.draw(r, MONO, px(19.0, s), (right - w) * s, (top + 26.0 + 19.6) * s, &row.size, INK);
+                room = room.min(right - w - 16.0 - x0);
             }
-            // Which add-on, only where the list mixes them.
-            if self.only.is_none() {
-                let name = t.ellipsis(crate::text::MONO, px(FACTS, s), &row.addon.to_uppercase(), 200.0 * s, false);
-                let w = t.width(crate::text::MONO, px(FACTS, s), &name) / s;
-                theme::draw_facts(r, t, s, right - w, y + 72.0, &name, ink2);
+            if !row.seeds.is_empty() {
+                let words = format!("\u{2191} {} seeds", row.seeds);
+                let w = t.width(MONO, px(15.0, s), &words) / s;
+                t.draw(r, MONO, px(15.0, s), (right - w) * s, (top + 55.0 + 17.0) * s, &words, INK2);
+                room = room.min(right - w - 16.0 - x0);
+            }
+            // Its title and what the release is (`.rc-head`: 23 px, the title bold).
+            let title = t.ellipsis(BOLD, px(23.0, s), &row.title, room * s, false);
+            let tw = t.draw(r, BOLD, px(23.0, s), x0 * s, (top + 24.0 + 23.4) * s, &title, INK) / s;
+            if !row.tags.is_empty() && tw + 20.0 < room {
+                let tags = t.ellipsis(MEDIUM, px(23.0, s), &format!(" {}", row.tags), (room - tw) * s, false);
+                t.draw(r, MEDIUM, px(23.0, s), (x0 + tw) * s, (top + 24.0 + 23.4) * s, &tags, INK2);
+            }
+            let mut y2 = top + 24.0 + if row.seeds.is_empty() { 30.4 } else { 55.0 };
+            // The quality plate and the badge pictures (`.rc-marks`).
+            if !row.res.is_empty() || !row.badges.is_empty() {
+                y2 += 10.0;
+                let mut x = x0;
+                if !row.res.is_empty() {
+                    let w = t.width(MONO, px(17.0, s), row.res) / s + 18.0;
+                    r.rrect(x * s, (y2 + 3.0) * s, w * s, 27.0 * s, 7.0 * s, WHITE);
+                    t.draw(r, MONO, px(17.0, s), (x + 9.0) * s, (y2 + 3.0 + 19.5) * s, row.res, BLACK);
+                    x += w + 12.0;
+                }
+                for b in &row.badges {
+                    x += crate::badges::draw(r, b, x * s, (y2 + 3.5) * s, 26.0 * s) / s + 14.0;
+                }
+                y2 += 33.0;
+            }
+            // Who has it, in pills, and the play disc (`.rc-foot`).
+            y2 += 10.0;
+            let mut x = x0;
+            for p in &row.pills {
+                let w = t.width(SEMIBOLD, px(17.0, s), p) / s + 36.0;
+                if x + w > right - 80.0 {
+                    break;
+                }
+                r.rrect(x * s, (y2 + 9.0) * s, w * s, 40.0 * s, 20.0 * s, theme::FILL);
+                t.draw(r, SEMIBOLD, px(17.0, s), (x + 18.0) * s, (y2 + 9.0 + 10.0 + 16.25) * s, p, INK);
+                x += w + 10.0;
+            }
+            let (px0, pd) = (right - 60.0, 60.0);
+            r.rrect(px0 * s, y2 * s, pd * s, pd * s, pd / 2.0 * s, if lit { theme::accent() } else { WHITE });
+            crate::vicon::draw(r, &crate::vicon::PLAY, (px0 + pd / 2.0 + 1.0) * s, (y2 + pd / 2.0) * s, 24.0 * s, if lit { WHITE } else { BLACK });
+            y2 += 60.0;
+            // The file's name at the foot (`.rc-file`), over a hairline.
+            if !row.file.is_empty() {
+                y2 += 14.0;
+                r.fill(x0 * s, y2 * s, (right - x0) * s, (1.0 * s).max(1.0), theme::HAIR);
+                let file = t.ellipsis(MONO, px(15.5, s), &row.file, (right - x0) * s, false);
+                t.draw(r, MONO, px(15.5, s), x0 * s, (y2 + 12.0 + 17.5) * s, &file, INK3);
+            }
+            if row.silent {
+                let words = "No sound on this TV";
+                let w = t.width(MONO, px(13.0, s), words) / s;
+                t.draw(r, MONO, px(13.0, s), (right - 80.0 - w) * s, (top + h - 92.0) * s, words, INK3);
             }
         }
         if shown.is_empty() {
             let words = if self.done { "No streams found" } else { "Asking your add-ons\u{2026}" };
-            t.draw(r, REGULAR, px(BODY, s), (LIST_X + 30.0) * s, (LIST_Y + 56.0) * s, words, INK2);
+            t.draw(r, REGULAR, px(19.0, s), LIST_X * s, (self.list_y() + oy + 40.0) * s, words, INK2);
         }
-        r.clip(None);
     }
 }

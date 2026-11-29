@@ -69,6 +69,10 @@ fn escape(text: &str) -> String {
 }
 
 impl Screen for Person {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Inherit
+    }
+
     fn key(&mut self, b: Button, _sv: &Services) -> Nav {
         if matches!(b, Button::Back | Button::Exit) {
             return Nav::Pop;

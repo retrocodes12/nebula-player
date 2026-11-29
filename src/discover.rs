@@ -248,6 +248,10 @@ impl Discover {
 }
 
 impl Screen for Discover {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Here(crate::rail::Entry::Search)
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         if let Some(list) = self.list.as_mut() {
             match list.key(b) {

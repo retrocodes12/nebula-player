@@ -7,6 +7,7 @@ mod addonlist;
 mod addons;
 mod ahead;
 mod app;
+mod badges;
 mod bench;
 mod boot;
 mod card;
@@ -46,6 +47,7 @@ mod player;
 mod point;
 mod progress;
 mod rail;
+mod ratings;
 mod release;
 mod render;
 mod sdl;
@@ -364,6 +366,7 @@ fn main() {
         if app.reload {
             // Signed in: Home starts over from the account's add-ons.
             app.reload = false;
+            app.rescan_guide();
             app.home.reset(&mut r);
             app.sv.addons.clear();
             // Another profile may be watching now: its own history, list and settings.

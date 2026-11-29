@@ -212,6 +212,10 @@ impl Addons {
 }
 
 impl Screen for Addons {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Here(crate::rail::Entry::Addons)
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         self.held = false;
         match &mut self.mode {

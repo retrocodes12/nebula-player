@@ -86,7 +86,7 @@ impl Home {
         self.touched = true;
         self.busy = true;
         match b {
-            Button::Left if at == 0 => self.rail.focus = Some(0),
+            Button::Left if at == 0 => return Nav::Rail,
             Button::Left => self.feat.button = Some(0),
             Button::Right if at == 0 => self.feat.button = Some(1),
             // Down goes to the rows; the hero follows the card again.

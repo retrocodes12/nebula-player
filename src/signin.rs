@@ -90,6 +90,10 @@ impl SignIn {
 }
 
 impl Screen for SignIn {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Inherit
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         match b {
             Button::Back | Button::Exit => Nav::Pop,

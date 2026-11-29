@@ -1,7 +1,7 @@
 //! Home: a spotlight hero over rows of posters, moved with the remote's arrows.
 //! All measures are in 1080p units and scaled to the real screen when drawn.
 mod draw;
-pub use draw::BG;
+pub use draw::{cover_uv, BG};
 mod featured;
 mod hero;
 mod pointer;
@@ -10,22 +10,16 @@ mod resume;
 use crate::addon::{Item, Row};
 use crate::card::{draw_card, draw_wide, Card, Tex, CARD_H, CARD_W};
 use crate::detail::Detail;
-use crate::library::Library;
-use crate::rail::{Rail, RailMove};
-use crate::search::Search;
-use crate::settings::Settings;
 use crate::images::{Picture, Pictures, Reply};
-use crate::render::{alpha, Renderer, BLACK, WHITE};
+use crate::render::{alpha, Renderer, WHITE};
 use crate::text::{Text, REGULAR, SEMIBOLD};
 use crate::theme;
-use crate::ui::{ease_unit, px, Button, Nav, Screen, Services, CONTENT_X, INK_DIM};
+use crate::ui::{ease_unit, px, Button, Nav, Screen, Services, CONTENT_X};
 use std::collections::VecDeque;
 
-/// Where the focused row stands, under the hero (which stays put, Nuvio's way: rows above the focused one go).
-const HERO_H: f32 = 500.0;
-const HERO_IMG_H: f32 = 640.0;
-const ROW_H: f32 = 478.0;
-const CARDS_TOP: f32 = 60.0;
+/// Where the lit row's head stands: 6 px into the rows' window under the hero (the og scrolls it there).
+const FOCUS_HEAD: f32 = draw::ROWS_TOP + 6.0;
+/// Cards in a row are this far apart (`html.tv .hrow .card { margin-right: 24px }`).
 const GAP: f32 = 24.0;
 const PITCH: f32 = CARD_W + GAP;
 /// Pixels sent to the GPU in one frame at most, so a big picture never costs a frame.
@@ -36,17 +30,24 @@ const HERO_DWELL: f32 = 0.28;
 const HERO_KEY: u64 = 1 << 60;
 
 
-/// A row of wide cards (Continue Watching): their size, and the room the row takes.
-const WIDE_W: f32 = 410.0;
-const WIDE_H: f32 = 231.0;
-const WIDE_ROW_H: f32 = 326.0;
+/// A row of wide cards (Continue Watching: `html.tv .hrow .card.cw`, 400 wide, 16:9).
+const WIDE_W: f32 = 400.0;
+const WIDE_H: f32 = 225.0;
+/// A poster's caption under it: 9 px, a line or two of 22.95, 2 px and the year's line (`.card-label`, `.card-sub`).
+const CAPTION_1: f32 = 9.0 + 22.95 + 2.0 + 19.5;
 
 struct RowView {
     order: usize,
     /// Raised when the row's cards are replaced: pictures asked for before then are not theirs.
     gen: u64,
     title: String,
+    /// The add-on it comes from ("from Cinemeta" under its name).
+    from: String,
     more: Option<crate::addon::More>,
+    /// The focus is on its "See all".
+    see_all: bool,
+    /// A caption of two lines is among its cards (the row is that much taller).
+    two_lines: bool,
     cards: Vec<Card>,
     focus: usize,
     scroll: f32,
@@ -69,12 +70,15 @@ impl RowView {
         }
     }
 
+    /// Its head: the name (34), and "from …" under it (58 in all).
+    fn head_h(&self) -> f32 {
+        if self.from.is_empty() { 34.0 } else { 58.0 }
+    }
+
+    /// From its head's top to the foot of its row (`.rowhead` + 6, `.hrow` padding 14 + the cards + 22).
     fn height(&self) -> f32 {
-        if self.wide() {
-            WIDE_ROW_H
-        } else {
-            ROW_H
-        }
+        let cards = if self.wide() { WIDE_H } else { CARD_H + CAPTION_1 + if self.two_lines { 22.95 } else { 0.0 } };
+        self.head_h() + 6.0 + 14.0 + cards + 22.0
     }
 }
 
@@ -108,7 +112,8 @@ pub struct Home {
     busy: bool,
     /// A key has been pressed since launch.
     touched: bool,
-    rail: Rail,
+    /// The app's rail has the focus (no card is lit meanwhile).
+    pub rail_open: bool,
     pics: Pictures,
     pub message: String,
 }
@@ -136,7 +141,7 @@ impl Home {
             s: screen_h / 1080.0,
             busy: true,
             touched: false,
-            rail: Rail::default(),
+            rail_open: false,
             pics,
             message: String::new(),
         }
@@ -149,13 +154,10 @@ impl Home {
         let at = self.rows.iter().position(|r| r.order > row.order).unwrap_or(self.rows.len());
         let mut parts = row.parts.into_iter();
         let cards = row.items.into_iter().map(|item| Card { item, tex: Tex::None, label: None, part: parts.next().unwrap_or(0.0) }).collect();
-        self.rows.insert(at, RowView { order: row.order, gen: 0, title: row.title, more: row.more, cards, focus: 0, scroll: 0.0, glide: 0.0, target: 0.0 });
+        self.rows.insert(at, RowView { order: row.order, gen: 0, title: row.title, from: row.from, more: row.more, see_all: false, two_lines: false, cards, focus: 0, scroll: 0.0, glide: 0.0, target: 0.0 });
         if !self.touched {
-            // Nobody has moved yet: the focus belongs to the carousel, or to the top row, whichever answered first.
+            // Nobody has moved yet: the focus is on the top row's first card (the og's), the hero showing it.
             self.focus_row = 0;
-            if self.feat.button.is_none() && self.featured_enter() {
-                return;
-            }
         } else if at <= self.focus_row && self.rows.len() > 1 {
             // A row arriving above the focused one must not move the focus off its row.
             self.focus_row += 1;
@@ -205,18 +207,6 @@ impl Home {
 
     /// A press of the remote. Arrows move the focus, OK opens the title, Back leaves the app.
     pub fn press(&mut self, b: Button, sv: &Services) -> Nav {
-        if self.rail.focus.is_some() {
-            self.busy = true;
-            return match self.rail.key(b) {
-                RailMove::Open(1) => Nav::Push(Box::new(Search::new(sv))),
-                RailMove::Open(2) => Nav::Push(Box::new(crate::discover::Discover::new(sv))),
-                RailMove::Open(3) => Nav::Push(Box::new(Library::new(sv))),
-                RailMove::Open(4) => Nav::Push(Box::new(crate::guide::Guide::new(sv))),
-                RailMove::Open(5) => Nav::Push(Box::new(crate::addons::Addons::new(sv))),
-                RailMove::Open(_) => Nav::Push(Box::new(Settings::new(sv))),
-                _ => Nav::Stay,
-            };
-        }
         if matches!(b, Button::Back | Button::Exit) {
             return Nav::Quit;
         }
@@ -229,9 +219,8 @@ impl Home {
         }
         // Left from the first card (or from an empty Home) goes to the rail.
         if b == Button::Left && self.rows.get(self.focus_row).map_or(true, |row| row.focus == 0) {
-            self.rail.focus = Some(0);
             self.busy = true;
-            return Nav::Stay;
+            return Nav::Rail;
         }
         if self.rows.is_empty() {
             return Nav::Stay;
@@ -253,9 +242,15 @@ impl Home {
         Nav::Stay
     }
 
-    /// Where row `ri` starts, from the top of the page.
+    /// The space over row `ri`'s head (`.rowhead` margins: 12 for the first of a block, 22 after a row).
+    fn margin(&self, ri: usize) -> f32 {
+        if ri == 0 || self.rows[ri - 1].wide() { 12.0 } else { 22.0 }
+    }
+
+    /// Where row `ri`'s head starts, on the page (before scrolling).
     fn row_top(&self, ri: usize) -> f32 {
-        HERO_H + self.rows[..ri.min(self.rows.len())].iter().map(RowView::height).sum::<f32>()
+        let ri = ri.min(self.rows.len());
+        draw::ROWS_TOP + (0..ri).map(|j| self.margin(j) + self.rows[j].height()).sum::<f32>() + if ri < self.rows.len() { self.margin(ri) } else { 0.0 }
     }
 
     fn refocus(&mut self) {
@@ -265,7 +260,7 @@ impl Home {
         let total = row.cards.len() as f32 * pitch - GAP;
         let room = 1920.0 - CONTENT_X - 42.0;
         row.target = (row.focus as f32 * pitch).min((total - room).max(0.0));
-        self.target_y = top - HERO_H;
+        self.target_y = (top - FOCUS_HEAD).max(0.0);
         self.mark_focus();
     }
 
@@ -296,7 +291,6 @@ impl Home {
         self.featured_tick();
         let wanted = if self.feat.button.is_some() { Some((usize::MAX, self.feat.ix)) } else { self.focus_id };
         busy |= wanted != self.hero.shown || !self.uploads.is_empty();
-        busy |= self.rail.update(dt);
         self.busy = busy;
     }
 
@@ -374,9 +368,10 @@ impl Home {
                 return;
             }
             // Held for its words; come after they went up, it goes up at once.
+            let k = u.pic.w as f32 / u.pic.h.max(1) as f32;
             match self.hero.waiting.as_mut() {
-                Some(w) if w.serial() == self.hero.serial => w.pic = u.tex,
-                _ => self.picture_up(u.tex),
+                Some(w) if w.serial() == self.hero.serial => (w.pic, w.pic_k) = (u.tex, k),
+                _ => self.picture_up(u.tex, k),
             }
             return;
         }
@@ -462,7 +457,9 @@ impl Screen for Home {
         Home::pump(self, r, t)
     }
 
-    fn draw(&mut self, r: &mut Renderer, t: &mut Text, _sv: &Services) {
+    fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
+        let (kind, id) = &self.hero.item;
+        self.hero.listed = !id.is_empty() && sv.library.lock().is_ok_and(|d| crate::mylist::contains(&d, kind, id));
         Home::draw(self, r, t);
     }
 
@@ -472,6 +469,10 @@ impl Screen for Home {
 
     fn click(&mut self, id: Option<u64>, sv: &Services) -> Nav {
         self.click_at(id, sv)
+    }
+
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Here(crate::rail::Entry::Home)
     }
 }
 

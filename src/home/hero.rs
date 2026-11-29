@@ -15,6 +15,11 @@ pub(super) struct Hero {
     /// The line under the title, Nuvio's way ("Movie • Action • 1h 40m • 2026"), and the IMDb rating.
     pub(super) facts: String,
     pub(super) imdb: String,
+    /// The title on show: (kind, id), and whether it is a half-watched one (the og's hero then offers Resume alone).
+    pub(super) item: (String, String),
+    pub(super) cw: bool,
+    /// It is in My List (`App` reads the list for it each frame).
+    pub(super) listed: bool,
     pub(super) text_at: f32,
     pub(super) serial: u64,
     /// The next title's words, waiting for its picture (`hero.rs`), and the showing of the words now up.
@@ -25,6 +30,9 @@ pub(super) struct Hero {
     pub(super) tex: u32,
     pub(super) old: u32,
     pub(super) tex_at: f32,
+    /// Each picture's width over its height (the og cuts it to the hero's shape, `object-fit: cover`).
+    pub(super) tex_k: f32,
+    pub(super) old_k: f32,
 }
 
 impl Hero {
@@ -40,6 +48,8 @@ pub(super) struct Waiting {
     desc: Vec<String>,
     facts: String,
     imdb: String,
+    item: (String, String),
+    cw: bool,
     serial: u64,
     since: f32,
     /// The title has a logo: the words wait for it too (else its name shows, then the logo takes its place).
@@ -49,6 +59,7 @@ pub(super) struct Waiting {
     art_url: String,
     logo_url: String,
     pub(super) pic: u32,
+    pub(super) pic_k: f32,
     pub(super) pic_missed: bool,
     pub(super) logo_missed: bool,
 }
@@ -72,10 +83,12 @@ impl Home {
         self.hero.shown = Some(id);
         self.hero.serial += 1;
         let words = Waiting {
-            title: t.wrap(SEMIBOLD, px(crate::theme::DISPLAY, s), &item.name, 900.0 * s, 2),
-            desc: t.wrap(REGULAR, px(22.0, s), &item.description, 720.0 * s, 3),
-            facts: draw::meta_line(&item.facts),
+            title: t.wrap(crate::text::BOLD, px(crate::theme::DISPLAY, s), &item.name, 840.0 * s, 2),
+            desc: t.wrap(REGULAR, px(20.0, s), &item.description, 702.0 * s, 3),
+            facts: draw::og_facts(item, id.0 == usize::MAX),
             imdb: item.rating.clone(),
+            item: (item.kind.clone(), item.id.clone()),
+            cw: !item.note.is_empty(),
             serial: self.hero.serial,
             since: self.now,
             logo: !item.logo.is_empty(),
@@ -83,6 +96,7 @@ impl Home {
             art_url: String::new(),
             logo_url: item.logo.clone(),
             pic: 0,
+            pic_k: 16.0 / 9.0,
             pic_missed: false,
             logo_missed: false,
         };
@@ -139,6 +153,7 @@ impl Home {
     }
 
     fn words_up(&mut self, w: Waiting) {
+        (self.hero.item, self.hero.cw) = (w.item.clone(), w.cw);
         let now = self.now;
         if w.art && w.pic == 0 && !w.pic_missed {
             self.hero.late = Some((w.serial, w.art_url.clone(), now));
@@ -146,18 +161,18 @@ impl Home {
         let h = &mut self.hero;
         (h.title, h.desc, h.facts, h.imdb, h.words_serial, h.text_at) = (w.title, w.desc, w.facts, w.imdb, w.serial, now);
         if w.pic != 0 {
-            self.picture_up(w.pic);
+            self.picture_up(w.pic, w.pic_k);
         } else if h.tex != 0 {
             // No picture of its own (yet, or ever): the one of the title before fades out rather than stay under it.
             if h.old != 0 {
                 self.gone.push(h.old);
             }
-            (h.old, h.tex, h.tex_at) = (h.tex, 0, now);
+            (h.old, h.old_k, h.tex, h.tex_at) = (h.tex, h.tex_k, 0, now);
         }
     }
 
     /// A picture goes up over the one before, which fades out under it.
-    pub(super) fn picture_up(&mut self, tex: u32) {
+    pub(super) fn picture_up(&mut self, tex: u32, k: f32) {
         let h = &mut self.hero;
         h.late = None;
         // Under it: the picture on show, or (none on show) the one still fading out.
@@ -165,9 +180,9 @@ impl Home {
             if h.old != 0 {
                 self.gone.push(h.old);
             }
-            h.old = h.tex;
+            (h.old, h.old_k) = (h.tex, h.tex_k);
         }
-        (h.tex, h.tex_at) = (tex, self.now);
+        (h.tex, h.tex_k, h.tex_at) = (tex, k, self.now);
     }
 
     /// A picture that could not be had: the hero's own, or its logo.

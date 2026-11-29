@@ -152,6 +152,10 @@ impl Drop for Connect {
 }
 
 impl Screen for Connect {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Inherit
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         match b {
             Button::Back | Button::Exit => return Nav::Pop,

@@ -89,6 +89,10 @@ impl Support {
 }
 
 impl Screen for Support {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Inherit
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         if let Some(keys) = &mut self.typing {
             match keys.key(b) {

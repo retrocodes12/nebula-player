@@ -17,6 +17,55 @@ pub struct Release {
     pub file: String,
     /// The add-on's own words for the row, without what the card already shows.
     pub label: String,
+    /// The release's title read from its file name, the og's way ("Nebula Promo", "The Dark Knight 2008").
+    pub title: String,
+    /// The og's badge pictures for it: the first picture mark and the first sound mark (`crate::badges`).
+    pub badges: Vec<&'static str>,
+    /// The service inside the add-on that has it ("⚙️ TorrentGalaxy" → "TorrentGalaxy").
+    pub provider: String,
+}
+
+/// Words that end a release's title (the og's `RC_STOP`).
+const STOP: &[&str] = &["2160p", "1080p", "1080i", "720p", "576p", "480p", "360p", "4k", "uhd", "web", "webrip", "webdl", "web-dl", "bluray", "blu-ray", "bdrip", "brrip", "bdremux", "hdtv", "dvdrip", "remux", "hdr", "hdr10", "dv", "dovi", "x264", "x265", "h264", "h265", "hevc", "avc", "av1", "10bit", "8bit", "amzn", "nf", "dsnp", "hmax", "atvp", "imax", "hybrid", "multi", "dual", "repack", "proper", "extended", "unrated", "uncut", "complete", "internal", "limited", "webm", "ddp", "dd", "aac", "truehd", "atmos", "dts"];
+
+/// A release's title from its file name (the og's `relTitle`): the words up to a year (kept), an episode mark or a
+/// release word; a leading "[Group]" is dropped.
+pub fn title_of(file: &str) -> String {
+    let base = file.rsplit(['/', '\\']).next().unwrap_or("");
+    let lower = base.to_lowercase();
+    let base = [".mkv", ".mp4", ".m4v", ".avi", ".webm", ".mov", ".ts", ".wmv", ".flv"].iter().find(|e| lower.ends_with(*e)).map_or(base, |e| &base[..base.len() - e.len()]);
+    let mut n = base.replace(['.', '_'], " ").split_whitespace().collect::<Vec<_>>().join(" ");
+    while n.starts_with('[') {
+        match n.find(']') {
+            Some(end) => n = n[end + 1..].trim_start().to_string(),
+            None => break,
+        }
+    }
+    let toks: Vec<&str> = n.split(' ').collect();
+    let is_year = |t: &str| {
+        let t = t.trim_matches(['(', ')']);
+        t.len() == 4 && (t.starts_with("19") || t.starts_with("20")) && t.bytes().all(|b| b.is_ascii_digit())
+    };
+    let mut out: Vec<String> = Vec::new();
+    if let Some(yi) = (1..toks.len()).find(|i| is_year(toks[*i])) {
+        out.extend(toks[..yi].iter().map(|t| t.to_string()));
+        out.push(toks[yi].trim_matches(['(', ')']).to_string());
+    } else {
+        for (i, t) in toks.iter().enumerate() {
+            let tl = t.to_lowercase().replace(['(', ')'], "");
+            let episode = tl.starts_with('s') && tl.len() > 1 && {
+                let rest = &tl[1..];
+                let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+                (1..=2).contains(&digits.len()) && (rest.len() == digits.len() || rest[digits.len()..].starts_with('e'))
+            };
+            if i > 0 && (STOP.contains(&tl.as_str()) || episode || t.starts_with(['[', '{'])) {
+                break;
+            }
+            out.push(t.to_string());
+        }
+    }
+    let r = out.join(" ").trim_end_matches([' ', '-', '\u{2013}', ':']).to_string();
+    if r.chars().count() >= 2 { r.chars().take(80).collect() } else { String::new() }
 }
 
 fn has(tokens: &[String], any: &[&str]) -> bool {
@@ -115,6 +164,9 @@ pub fn parse(name: &str, title: &str) -> Release {
     // The add-on's own label: its words that are not already on the card, and that this font can draw.
     let shown = ["4k", "2160p", "1080p", "720p", "480p", "hdr", "hdr10", "dv", "hevc", "uhd", "sd", "fhd"];
     rel.label = name.split_whitespace().filter(|w| w.is_ascii() && !shown.contains(&w.to_lowercase().as_str())).collect::<Vec<_>>().join(" ");
+    rel.title = title_of(&rel.file);
+    rel.badges = crate::badges::of(&lower, &tokens);
+    rel.provider = title.split('\u{2699}').nth(1).map(|rest| rest.trim_start_matches('\u{fe0f}').trim().split('\n').next().unwrap_or("").trim().to_string()).unwrap_or_default();
     rel
 }
 

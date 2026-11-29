@@ -1,52 +1,58 @@
-//! Nebula's look on the television, in one place. Five text sizes and one for
-//! the mono facts line (nothing smaller is read from a sofa), two corner radii,
-//! one spacing step, and one accent: the viewer's own (Settings › Appearance on
-//! the other devices, the profile's `accent`), Nebula Red until one is chosen.
+//! Nebula's look on the television, taken from the web player's own TV sheet (the og app,
+//! `html.tv` in webos-player/index.html): its colours (`--label`, `--label2`, `--sep`, `--l1`…),
+//! Geist with the og's letter-spacing, the og's pill buttons and chips, and its focus marks:
+//! - a button that is the page's main action is a white pill; the others are outlined ("ghost");
+//! - FOCUS on a white pill is a white ring outside a black gap, on anything else a white ring
+//!   (a card also grows a little, `--fzoom`);
+//! - a chip in force (a filter, a season) is filled white with black words.
 //!
-//! Two marks, never mixed up:
-//! - FOCUS, where the remote is: a white slab with black words on anything made
-//!   of words, a white ring around a picture;
-//! - CHOSEN, what is in force (a filter, a season, a track, a value): the
-//!   accent, as a bar under it or a dot before it. Never a white fill.
-//!
-//! A pill is only a page's main action. Filters and seasons are words on a
-//! hairline; genres and cast are words.
+//! Measures are 1080p units; a CSS box's text baseline is its top + 1.005 × the size (Geist's
+//! ascent, line-height normal = 1.3 × the size).
 use crate::render::{Color, Renderer, BLACK, WHITE};
-use crate::text::{Text, MEDIUM, MONO, REGULAR, SEMIBOLD};
+use crate::text::{Text, BOLD, MEDIUM, MONO, REGULAR, SEMIBOLD};
 use crate::ui::px;
 use std::cell::Cell;
 
-/// Text sizes, 1080p units.
-pub const DISPLAY: f32 = 64.0;
-pub const TITLE: f32 = 46.0;
-pub const HEAD: f32 = 30.0;
-pub const BODY: f32 = 24.0;
-pub const SMALL: f32 = 20.0;
-/// The facts line and eyebrows (mono, upper case).
-pub const FACTS: f32 = 18.0;
+/// Text sizes, 1080p units (the og's TV sizes).
+pub const DISPLAY: f32 = 62.0;
+/// A page's title (`.page-title`: 52 px, 700).
+pub const TITLE: f32 = 52.0;
+pub const HEAD: f32 = 26.0;
+pub const BODY: f32 = 20.0;
+pub const SMALL: f32 = 18.0;
+/// The facts line (mono, upper case).
+pub const FACTS: f32 = 15.0;
 
-/// Corners: pictures and slabs, panels.
-pub const R: f32 = 10.0;
-pub const R_PANEL: f32 = 20.0;
+/// Corners: cards (`--r-card`), tiles and panels (`--r-tile`).
+pub const R: f32 = 12.0;
+pub const R_PANEL: f32 = 18.0;
 /// The spacing step.
 pub const STEP: f32 = 8.0;
 
 /// Where every page's words start (right of the rail) and end.
 pub const LEFT: f32 = 136.0;
 pub const RIGHT: f32 = 1824.0;
-/// A page's eyebrow and title baselines.
-pub const EYEBROW_Y: f32 = 96.0;
-pub const TITLE_Y: f32 = 152.0;
+/// A page title's baseline (`.page-title` at the page's top, 26 px down).
+pub const TITLE_Y: f32 = 78.0;
 
+/// `--label`, `--label2`, `--label3`, `--sep`.
 pub const INK: Color = WHITE;
-pub const INK2: Color = [255, 255, 255, 178];
-pub const INK3: Color = [255, 255, 255, 122];
-pub const HAIR: Color = [255, 255, 255, 30];
+pub const INK2: Color = [235, 235, 245, 153];
+pub const INK3: Color = [235, 235, 245, 77];
+pub const HAIR: Color = [255, 255, 255, 26];
+/// `--l1`, `--l2`, `--l3`: the og's grey grounds.
+pub const L1: Color = [28, 28, 30, 255];
+pub const L2: Color = [44, 44, 46, 255];
+pub const L3: Color = [58, 58, 60, 255];
+/// `--fill`: a quiet control's ground.
+pub const FILL: Color = [118, 118, 128, 61];
 /// A row's own ground when it is not focused.
-pub const LIFT: Color = [255, 255, 255, 12];
+pub const LIFT: Color = L1;
 
-/// Controls are this tall.
-pub const CONTROL_H: f32 = 56.0;
+/// Buttons (`html.tv .btn`: 18 px, padding 14 × 30) are this tall.
+pub const CONTROL_H: f32 = 51.0;
+/// Chips (`html.tv .chip`: 18 px, padding 11 × 22, a 1 px edge).
+pub const CHIP_H: f32 = 47.0;
 
 const NEBULA_RED: Color = [229, 9, 20, 255];
 
@@ -83,96 +89,114 @@ pub fn draw_facts(r: &mut Renderer, t: &mut Text, s: f32, x: f32, y: f32, line: 
     t.draw(r, MONO, px(FACTS, s), x * s, y * s, line, c) / s
 }
 
-/// A page's eyebrow (mono, accent) and title, always in the same place.
-pub fn header(r: &mut Renderer, t: &mut Text, s: f32, eyebrow: &str, title: &str) {
-    if !eyebrow.is_empty() {
-        t.draw(r, MONO, px(FACTS, s), LEFT * s, EYEBROW_Y * s, &eyebrow.to_uppercase(), accent());
-    }
-    t.draw(r, SEMIBOLD, px(TITLE, s), LEFT * s, TITLE_Y * s, title, INK);
+/// A page's title, where the og puts it (`.page-title`). Its pages carry no eyebrow: the words a page used
+/// to put there (a count, a section) are not drawn.
+pub fn header(r: &mut Renderer, t: &mut Text, s: f32, _eyebrow: &str, title: &str) {
+    t.draw(r, BOLD, px(TITLE, s), LEFT * s, TITLE_Y * s, title, INK);
+}
+
+/// The og's page subtitle under the title (`.sub`: 19 px, `--label2`), its baseline at `y`.
+pub fn subtitle(r: &mut Renderer, t: &mut Text, s: f32, y: f32, words: &str) {
+    t.draw(r, REGULAR, px(19.0, s), LEFT * s, y * s, words, INK2);
 }
 
 pub fn hairline(r: &mut Renderer, s: f32, x: f32, y: f32, w: f32) {
     r.fill(x * s, y * s, w * s, (1.0 * s).max(1.0), HAIR);
 }
 
-/// How wide a button with `label` is.
+/// How wide a button with `label` is (`html.tv .btn`: 18 px 600, 30 px each side).
 pub fn button_w(t: &mut Text, s: f32, label: &str) -> f32 {
-    t.width(SEMIBOLD, px(SMALL, s), label) / s + 56.0
+    t.width(SEMIBOLD, px(SMALL, s), label) / s + 60.0
 }
 
-/// A button. `primary` = the page's main action (a pill of light); the rest are outlined. Focused: a white slab.
-/// `spot`: its pointer spot. Returns its width.
+/// The og's focus mark around a pill: a white ring 3 px wide, outside a 3 px gap of the page's black when
+/// the pill is white itself (`0 0 0 3px var(--bg), 0 0 0 6px #fff`), at its edge otherwise.
+pub fn pill_focus(r: &mut Renderer, s: f32, x: f32, y: f32, w: f32, h: f32, white: bool) {
+    let o = if white { 6.0 } else { 3.0 };
+    if white {
+        r.ring((x - 3.0) * s, (y - 3.0) * s, (w + 6.0) * s, (h + 6.0) * s, (h / 2.0 + 3.0) * s, 3.0 * s, BLACK);
+    }
+    r.ring((x - o) * s, (y - o) * s, (w + 2.0 * o) * s, (h + 2.0 * o) * s, (h / 2.0 + o) * s, 3.0 * s, WHITE);
+}
+
+/// A button. `primary` = the page's main action (a white pill with black words); the rest are outlined
+/// (`.btn.ghost`). Focused: the og's ring around it. `spot`: its pointer spot. Returns its width.
 #[allow(clippy::too_many_arguments)]
 pub fn button(r: &mut Renderer, t: &mut Text, s: f32, x: f32, y: f32, label: &str, primary: bool, focused: bool, spot: Option<u64>) -> f32 {
     let w = button_w(t, s, label);
     let (h, rad) = (CONTROL_H, CONTROL_H / 2.0);
-    if focused {
+    if primary {
         r.rrect(x * s, y * s, w * s, h * s, rad * s, WHITE);
-    } else if primary {
-        r.rrect(x * s, y * s, w * s, h * s, rad * s, [255, 255, 255, 40]);
     } else {
-        r.ring(x * s, y * s, w * s, h * s, rad * s, (1.5 * s).max(1.0), [255, 255, 255, 80]);
+        r.ring(x * s, y * s, w * s, h * s, rad * s, (1.0 * s).max(1.0), [255, 255, 255, 71]);
     }
-    let ink = if focused { BLACK } else { INK };
-    t.draw(r, SEMIBOLD, px(SMALL, s), (x + 28.0) * s, (y + 35.0) * s, label, ink);
+    if focused {
+        pill_focus(r, s, x, y, w, h, primary);
+    }
+    let ink = if primary { BLACK } else { INK };
+    t.draw(r, SEMIBOLD, px(SMALL, s), (x + 30.0) * s, (y + 14.0 + 1.005 * SMALL) * s, label, ink);
     if let Some(id) = spot {
         crate::point::spot(x * s, y * s, w * s, h * s, id);
     }
     w
 }
 
-/// A button for something in force ("In My List"): an accent dot inside it, before the words.
+/// A button for something in force ("In My List"): an outlined pill with a check before the words.
 #[allow(clippy::too_many_arguments)]
 pub fn button_marked(r: &mut Renderer, t: &mut Text, s: f32, x: f32, y: f32, label: &str, focused: bool, spot: Option<u64>) -> f32 {
-    let w = button_w(t, s, label) + 22.0;
-    let (h, rad) = (CONTROL_H, CONTROL_H / 2.0);
-    if focused {
+    let marked = format!("\u{2713} {label}");
+    button(r, t, s, x, y, &marked, false, focused, spot)
+}
+
+/// How wide a chip with `label` is (`html.tv .chip`: 18 px 500, 22 px each side).
+pub fn chip_w(t: &mut Text, s: f32, label: &str) -> f32 {
+    t.width(MEDIUM, px(SMALL, s), label) / s + 46.0
+}
+
+/// A chip (`.chip`): words in an outlined pill, filled white when `on`; focused, a soft white ring
+/// (`0 0 0 4px rgba(255,255,255,.35)`) and white words. Returns its width.
+#[allow(clippy::too_many_arguments)]
+pub fn chip(r: &mut Renderer, t: &mut Text, s: f32, x: f32, y: f32, label: &str, on: bool, focused: bool, spot: Option<u64>) -> f32 {
+    let w = chip_w(t, s, label);
+    let (h, rad) = (CHIP_H, CHIP_H / 2.0);
+    if on {
         r.rrect(x * s, y * s, w * s, h * s, rad * s, WHITE);
     } else {
-        r.ring(x * s, y * s, w * s, h * s, rad * s, (1.5 * s).max(1.0), [255, 255, 255, 80]);
+        r.ring(x * s, y * s, w * s, h * s, rad * s, (1.0 * s).max(1.0), HAIR);
     }
-    chosen_dot(r, s, x + 28.0, y + h / 2.0);
-    t.draw(r, SEMIBOLD, px(SMALL, s), (x + 46.0) * s, (y + 35.0) * s, label, if focused { BLACK } else { INK });
+    if focused {
+        r.ring((x - 4.0) * s, (y - 4.0) * s, (w + 8.0) * s, (h + 8.0) * s, (rad + 4.0) * s, 4.0 * s, [255, 255, 255, 89]);
+    }
+    let ink = if on { BLACK } else if focused { INK } else { INK2 };
+    t.draw(r, MEDIUM, px(SMALL, s), (x + 23.0) * s, (y + 12.0 + 1.005 * SMALL) * s, label, ink);
     if let Some(id) = spot {
         crate::point::spot(x * s, y * s, w * s, h * s, id);
     }
     w
 }
 
-/// Filters, seasons, groups: words on a hairline. The chosen one has an accent bar under it; the focused one
-/// is a white slab. `spot(i)` names each one's pointer spot. Returns each one's (x, width).
+/// Filters, seasons, groups: the og's row of chips, the chosen one filled. `spot(i)` names each one's
+/// pointer spot. Returns each one's (x, width).
 #[allow(clippy::too_many_arguments)]
 pub fn tabs(r: &mut Renderer, t: &mut Text, s: f32, x: f32, y: f32, labels: &[String], chosen: usize, focused: Option<usize>, spot: &dyn Fn(usize) -> u64) -> Vec<(f32, f32)> {
     let mut out = Vec::new();
     let mut at = x;
-    let h = 52.0;
     for (i, label) in labels.iter().enumerate() {
-        let w = t.width(MEDIUM, px(BODY, s), label) / s + 36.0;
-        let lit = focused == Some(i);
-        if lit {
-            r.rrect(at * s, y * s, w * s, h * s, R * s, WHITE);
-        }
-        let ink = if lit { BLACK } else if i == chosen { INK } else { INK3 };
-        t.draw(r, MEDIUM, px(BODY, s), (at + 18.0) * s, (y + 34.0) * s, label, ink);
-        if i == chosen {
-            r.rrect((at + 18.0) * s, (y + h + 6.0) * s, (w - 36.0) * s, 4.0 * s, 2.0 * s, accent());
-        }
-        crate::point::spot(at * s, y * s, w * s, h * s, spot(i));
+        let w = chip(r, t, s, at, y, label, i == chosen, focused == Some(i), Some(spot(i)));
         out.push((at, w));
         at += w + STEP;
     }
-    hairline(r, s, x, y + h + 14.0, at - x);
     out
 }
 
-/// A row of a list: its ground (a white slab when focused, a faint lift otherwise) and its two inks.
+/// A row of a list (the og's `.set-row`/`.addon` rows): its grey ground, a white ring when focused, and its
+/// two inks.
 pub fn row(r: &mut Renderer, s: f32, x: f32, y: f32, w: f32, h: f32, focused: bool) -> (Color, Color) {
-    r.rrect(x * s, y * s, w * s, h * s, R * s, if focused { WHITE } else { LIFT });
+    r.rrect(x * s, y * s, w * s, h * s, R * s, if focused { L2 } else { L1 });
     if focused {
-        (BLACK, [0, 0, 0, 170])
-    } else {
-        (INK, INK3)
+        r.ring((x - 3.0) * s, (y - 3.0) * s, (w + 6.0) * s, (h + 6.0) * s, (R + 3.0) * s, 3.0 * s, WHITE);
     }
+    (INK, INK2)
 }
 
 /// The CHOSEN mark: an accent dot, for a value or a track in force.
@@ -185,9 +209,9 @@ pub fn chosen_dot_on(r: &mut Renderer, s: f32, cx: f32, cy: f32, slab: bool) {
     r.rrect((cx - 6.0) * s, (cy - 6.0) * s, 12.0 * s, 12.0 * s, 6.0 * s, if slab { BLACK } else { accent() });
 }
 
-/// A focus ring around a picture.
+/// The og's focus ring around a picture: 3 px of white at its edge (`0 0 0 3px #fff`).
 pub fn picture_ring(r: &mut Renderer, s: f32, x: f32, y: f32, w: f32, h: f32) {
-    let o = 6.0;
+    let o = 3.0;
     r.ring((x - o) * s, (y - o) * s, (w + 2.0 * o) * s, (h + 2.0 * o) * s, (R + o) * s, 3.0 * s, WHITE);
 }
 

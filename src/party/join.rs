@@ -30,6 +30,10 @@ impl Join {
 }
 
 impl Screen for Join {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Inherit
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         if self.waiting {
             if matches!(b, Button::Back | Button::Exit) {

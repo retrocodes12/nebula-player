@@ -65,6 +65,8 @@ pub enum Nav {
     Pop,
     /// Close this screen; the account changed, so load Home again from it.
     Reload,
+    /// Left went past the page's left edge: the focus goes onto the rail.
+    Rail,
     Quit,
 }
 
@@ -81,6 +83,10 @@ pub trait Screen {
     }
     /// Gives its textures back before the screen is dropped.
     fn close(&mut self, _r: &mut Renderer) {}
+    /// Whether the og's rail shows over this page, and which entry it lights.
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::None
+    }
     /// The window is cleared see-through under this screen (a video plays beneath it).
     fn see_through(&self) -> bool {
         false
@@ -135,6 +141,17 @@ pub fn wall_clock(ahead: i64) -> String {
         (tm.hour, tm.min)
     };
     twelve_hour(hour, min)
+}
+
+/// Today's date here, as add-ons write dates: "2026-11-29".
+pub fn today() -> String {
+    let tm = unsafe {
+        let now = time(std::ptr::null_mut());
+        let mut tm: Tm = std::mem::zeroed();
+        localtime_r(&now, &mut tm);
+        tm
+    };
+    format!("{:04}-{:02}-{:02}", tm.year + 1900, tm.mon + 1, tm.mday)
 }
 
 /// The time of day of a moment (ms since 1970), here.

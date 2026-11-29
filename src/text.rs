@@ -14,6 +14,18 @@ pub const REGULAR: u8 = 0;
 pub const MEDIUM: u8 = 1;
 pub const SEMIBOLD: u8 = 2;
 pub const MONO: u8 = 3;
+/// The og's headings: Geist at 700, drawn tighter (letter-spacing -0.025em).
+pub const BOLD: u8 = 4;
+/// The og's mono lines (facts, eyebrows): the mono face opened up (letter-spacing 0.14em), upper case.
+pub const MONO_WIDE: u8 = 5;
+
+/// The og's title-page kicker: SemiBold opened up (letter-spacing 0.22em), upper case.
+pub const KICKER: u8 = 6;
+
+/// Each style's face (index into the loaded fonts) and its letter-spacing in em. The interface's own
+/// letter-spacing is the og's body (-0.011em); mono is set as it comes.
+const FACE: [usize; 7] = [0, 1, 2, 3, 4, 3, 2];
+const TRACK: [f32; 7] = [-0.011, -0.011, -0.011, 0.0, -0.03, 0.14, 0.22];
 
 const ATLAS_W: usize = 1024;
 const ATLAS_H: usize = 2048;
@@ -86,6 +98,7 @@ impl Text {
             load(include_bytes!("../assets/Geist-Medium.ttf")),
             load(include_bytes!("../assets/Geist-SemiBold.ttf")),
             load(include_bytes!("../assets/GeistMono-Medium.ttf")),
+            load(include_bytes!("../assets/Geist-Bold.ttf")),
         ];
         let pixels = vec![0u8; ATLAS_W * ATLAS_H];
         let tex = r.texture(ATLAS_W as i32, ATLAS_H as i32, gl::ALPHA, Some(&pixels));
@@ -125,13 +138,13 @@ impl Text {
         if let Some(g) = self.glyphs.get(&(font, px, ch)) {
             return *g;
         }
-        let f = &self.fonts[font as usize];
+        let f = &self.fonts[FACE[font as usize]];
         // A character no font has (a rare symbol) becomes a space, not a box.
         let ch_real = if f.lookup_glyph_index(ch) == 0 && !ch.is_whitespace() { ' ' } else { ch };
         let (m, bitmap) = f.rasterize(ch_real, px as f32);
         self.made += 1;
         let uv = self.place(m.width, m.height, &bitmap);
-        let g = Glyph { uv, w: m.width as f32, h: m.height as f32, dx: m.xmin as f32, top: (m.ymin + m.height as i32) as f32, adv: m.advance_width };
+        let g = Glyph { uv, w: m.width as f32, h: m.height as f32, dx: m.xmin as f32, top: (m.ymin + m.height as i32) as f32, adv: m.advance_width + TRACK[font as usize] * px as f32 };
         self.glyphs.insert((font, px, ch), g);
         g
     }
@@ -158,12 +171,12 @@ impl Text {
         let mut out: Vec<Piece> = Vec::new();
         let (mut start, mut cur): (usize, Option<usize>) = (0, None);
         for (i, &(at, ch)) in chars.iter().enumerate() {
-            let own = ch.is_whitespace() || self.fonts[font as usize].lookup_glyph_index(ch) != 0;
+            let own = ch.is_whitespace() || self.fonts[FACE[font as usize]].lookup_glyph_index(ch) != 0;
             let kind = if clings(ch) {
                 cur
             } else if own {
                 // Spaces, digits and marks stay in a fallback run that goes on after them: the run is then shaped whole (a right-to-left sentence keeps its order).
-                let goes_on = |me: &mut Text, f: usize| chars[i + 1..].iter().map(|c| c.1).find(|c| !neutral(*c)).is_some_and(|c| me.fonts[font as usize].lookup_glyph_index(c) == 0 && me.fallback.font_for(c) == Some(f));
+                let goes_on = |me: &mut Text, f: usize| chars[i + 1..].iter().map(|c| c.1).find(|c| !neutral(*c)).is_some_and(|c| me.fonts[FACE[font as usize]].lookup_glyph_index(c) == 0 && me.fallback.font_for(c) == Some(f));
                 match cur {
                     Some(f) if neutral(ch) && self.fallback.has(f, ch) && goes_on(self, f) => Some(f),
                     _ => None,
@@ -219,7 +232,7 @@ impl Text {
         let mut prev: Option<char> = None;
         for ch in s.chars() {
             if let Some(p) = prev {
-                x += self.fonts[font as usize].horizontal_kern(p, ch, px as f32).unwrap_or(0.0);
+                x += self.fonts[FACE[font as usize]].horizontal_kern(p, ch, px as f32).unwrap_or(0.0);
             }
             x += self.glyph(font, px, ch).adv;
             prev = Some(ch);
@@ -243,7 +256,7 @@ impl Text {
         let mut prev: Option<char> = None;
         for ch in s.chars() {
             if let Some(p) = prev {
-                pen += self.fonts[font as usize].horizontal_kern(p, ch, px as f32).unwrap_or(0.0);
+                pen += self.fonts[FACE[font as usize]].horizontal_kern(p, ch, px as f32).unwrap_or(0.0);
             }
             let g = self.glyph(font, px, ch);
             if g.w > 0.0 {

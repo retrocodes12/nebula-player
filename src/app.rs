@@ -1,12 +1,15 @@
 //! The app's shell: Home at the bottom, opened screens stacked over it. Keys
 //! go to the top screen; Back closes it.
 use crate::home::Home;
+use crate::rail::{Entry, Me, Rail, RailMove, Tab};
 use crate::render::Renderer;
 use crate::text::Text;
 use crate::ui::{Button, Nav, Screen, Services};
 
 /// The least time between two steps the wheel makes (seconds).
 const WHEEL_GAP: f32 = 0.28;
+/// The rail's pointer spots.
+const RAIL_ZONE: u64 = 60;
 
 pub struct App {
     pub sv: Services,
@@ -18,13 +21,22 @@ pub struct App {
     /// Home is kept dark at launch while it is not yet known whether the launch asks who is watching
     /// (a flash of Home before the picker otherwise). Let go after `HOLD_AT_MOST` seconds whatever happens.
     pub hold: bool,
+    /// The og's rail, over every page that shows it (`Screen::tab`).
+    pub rail: Rail,
+    /// The profile at the rail's top.
+    pub me: Me,
+    /// Its picture's name, as `me.face` was made from it.
+    me_pic: String,
+    /// The schedule look-up for the rail's Guide, while it runs.
+    guide_scan: Option<std::sync::mpsc::Receiver<bool>>,
+    guide_asked: bool,
 }
 
 const HOLD_AT_MOST: f32 = 8.0;
 
 impl App {
     pub fn new(sv: Services, home: Home) -> App {
-        App { sv, home, stack: Vec::new(), quit: false, reload: false, hold: false }
+        App { sv, home, stack: Vec::new(), quit: false, reload: false, hold: false, rail: Rail::default(), me: Me::default(), me_pic: String::new(), guide_scan: None, guide_asked: false }
     }
 
     /// Home is what the viewer sees (nothing is open over it).
@@ -36,9 +48,78 @@ impl App {
         self.stack.push(screen);
     }
 
+    /// The page on top, and the entry the rail lights for it (None: no rail there).
+    fn lit(&self) -> Option<Entry> {
+        for screen in self.stack.iter().rev() {
+            match screen.tab() {
+                Tab::None => return None,
+                Tab::Here(e) => return Some(e),
+                Tab::Inherit => {}
+            }
+        }
+        Some(Entry::Home)
+    }
+
+    /// An entry of the rail was chosen: back to Home, then that page over it.
+    fn open_entry(&mut self, e: Entry, r: &mut Renderer) {
+        if e == Entry::Who {
+            self.stack.push(Box::new(crate::who::Who::new(&self.sv)));
+            return;
+        }
+        if self.lit() == Some(e) && e != Entry::Home {
+            return;
+        }
+        while let Some(mut closed) = self.stack.pop() {
+            closed.close(r);
+        }
+        let sv = &self.sv;
+        let page: Box<dyn Screen> = match e {
+            Entry::Guide => Box::new(crate::guide::Guide::new(sv)),
+            Entry::Search => Box::new(crate::search::Search::new(sv)),
+            Entry::Library => Box::new(crate::library::Library::new(sv)),
+            Entry::Addons => Box::new(crate::addons::Addons::new(sv)),
+            Entry::Settings => Box::new(crate::settings::Settings::new(sv)),
+            Entry::Home | Entry::Who => return self.back_home(r),
+        };
+        self.stack.push(page);
+    }
+
+    /// The profile watching now, for the rail's top (read every two seconds: a switch shows at once enough).
+    fn who_is_here(&mut self) {
+        let (id, _) = crate::account::viewer();
+        let list = self.sv.profiles.lock().map(|l| l.clone()).unwrap_or_default();
+        let p = list.iter().find(|p| p.id == id).or(list.first());
+        let (name, color, pic) = p.map_or(("You".to_string(), [99, 99, 102, 255], String::new()), |p| (p.name.clone(), p.color, p.pic.clone()));
+        if pic != self.me_pic {
+            self.me_pic = pic;
+            self.me.face = u32::MAX; // made again at the next draw
+        }
+        (self.me.name, self.me.color) = (name, color);
+    }
+
+    /// Asks the schedule look-up again (the add-ons changed).
+    pub fn rescan_guide(&mut self) {
+        self.guide_asked = false;
+    }
+
+    /// Home is on screen again: what was just watched belongs in Continue Watching.
+    fn back_home(&mut self, r: &mut Renderer) {
+        let doc = self.sv.progress.lock().map(|d| d.to_string()).unwrap_or_default();
+        if doc.len() > 2 {
+            self.home.set_continue(r, crate::account::continue_watching(&doc));
+        }
+    }
+
     pub fn button(&mut self, b: Button, r: &mut Renderer) {
         // What was drawn may no longer be where it was: no pointer look until the next frame is drawn.
         crate::point::clear();
+        if self.rail.focus.is_some() {
+            match self.rail.key(b) {
+                RailMove::Open(e) => self.open_entry(e, r),
+                RailMove::Leave | RailMove::Stay => {}
+            }
+            return;
+        }
         let nav = match self.stack.last_mut() {
             Some(top) => top.key(b, &self.sv),
             None => self.home.press(b, &self.sv),
@@ -57,8 +138,23 @@ impl App {
         if p.moved {
             p.moved = false;
             changed |= top.pointed(sv);
-            if let Some(id) = crate::point::hit(p.x, p.y) {
-                changed |= top.hover(id, sv);
+            match crate::point::hit(p.x, p.y) {
+                // Resting on the rail opens it there; leaving it closes it.
+                Some(id) if crate::point::zone(id) == RAIL_ZONE => {
+                    let at = Some(crate::point::n(id) as usize);
+                    if self.rail.focus != at {
+                        self.rail.focus = at;
+                        changed = true;
+                    }
+                }
+                hit => {
+                    if self.rail.focus.take().is_some() {
+                        changed = true;
+                    }
+                    if let Some(id) = hit {
+                        changed |= top.hover(id, sv);
+                    }
+                }
             }
         }
         // The wheel steps like Up and Down (it does not move the focus to what then lies under the pointer), one
@@ -75,6 +171,13 @@ impl App {
         }
         for (x, y) in std::mem::take(&mut p.clicks) {
             let id = crate::point::hit(x, y);
+            if let Some(id) = id.filter(|id| crate::point::zone(*id) == RAIL_ZONE) {
+                self.rail.focus = Some(crate::point::n(id) as usize);
+                self.button(Button::Ok, r);
+                crate::point::clear();
+                changed = true;
+                continue;
+            }
             let nav = match self.stack.last_mut() {
                 Some(top) => top.click(id, &self.sv),
                 None => self.home.click(id, &self.sv),
@@ -101,6 +204,11 @@ impl App {
             }
             // Development: `NEBULA_NO_QUIT=1` keeps a random walk inside the app.
             Nav::Quit => self.quit = std::env::var_os("NEBULA_NO_QUIT").is_none(),
+            Nav::Rail => {
+                if let Some(lit) = self.lit() {
+                    self.rail.enter(lit);
+                }
+            }
             Nav::Pop | Nav::Reload => {
                 self.reload |= matches!(nav, Nav::Reload);
                 match self.stack.pop() {
@@ -109,10 +217,7 @@ impl App {
                 }
                 // Back on Home: what was just watched belongs in Continue Watching.
                 if self.stack.is_empty() && !matches!(nav, Nav::Reload) {
-                    let doc = self.sv.progress.lock().map(|d| d.to_string()).unwrap_or_default();
-                    if doc.len() > 2 {
-                        self.home.set_continue(r, crate::account::continue_watching(&doc));
-                    }
+                    self.back_home(r);
                 }
             }
         }
@@ -123,10 +228,26 @@ impl App {
         self.sv.now = now;
         self.sv.frame += 1;
         self.sv.loader.tick();
-        match self.stack.last_mut() {
+        if self.lit().is_none() {
+            self.rail.focus = None;
+        }
+        if self.sv.addons_in && !self.guide_asked {
+            self.guide_asked = true;
+            self.guide_scan = Some(crate::guide::scan(&self.sv));
+        }
+        if let Some(found) = self.guide_scan.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.rail.guide = found;
+            self.guide_scan = None;
+        }
+        if self.sv.frame % 120 == 1 {
+            self.who_is_here();
+        }
+        let rail = self.rail.update(dt);
+        let page = match self.stack.last_mut() {
             Some(top) => top.update(dt, &self.sv),
             None => Screen::update(&mut self.home, dt, &self.sv),
-        }
+        };
+        rail || page
     }
 
     pub fn pump(&mut self, r: &mut Renderer, t: &mut Text) -> bool {
@@ -140,13 +261,25 @@ impl App {
 
     pub fn draw(&mut self, r: &mut Renderer, t: &mut Text) {
         crate::point::clear();
+        self.home.rail_open = self.rail.focus.is_some();
         crate::theme::set_accent(&crate::prefs::text(&self.sv.prefs, "accent"));
         match self.stack.last_mut() {
             Some(top) => top.draw(r, t, &self.sv),
             None if self.hold && self.sv.now < HOLD_AT_MOST => {}
             None => Screen::draw(&mut self.home, r, t, &self.sv),
         }
+        if self.hold && self.stack.is_empty() && self.sv.now < HOLD_AT_MOST {
+            return;
+        }
+        if let Some(lit) = self.lit() {
+            if self.me.face == u32::MAX {
+                let size = (32.0 * 0.62 * self.sv.s) as usize;
+                self.me.face = crate::who_pics::path(&self.me_pic).map_or(0, |d| r.texture(size as i32, size as i32, crate::gl::ALPHA, Some(&crate::svg::fill(d, 24.0, size))));
+            }
+            self.rail.draw(r, t, self.sv.s, lit, &self.me, RAIL_ZONE);
+        }
     }
+
 
     /// What the frame is cleared to: Home's charcoal, black under other screens, nothing under a playing video.
     pub fn ground(&self) -> [f32; 4] {

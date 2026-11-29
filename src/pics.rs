@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 
 enum Slot {
     Asked,
-    Ready { tex: u32, at: f32, used: u64 },
+    Ready { tex: u32, at: f32, used: u64, wh: (u32, u32) },
     Failed,
 }
 
@@ -27,13 +27,34 @@ impl Pics {
 
     /// Asks for a picture once; asking again while it waits keeps the request fresh.
     pub fn want(&mut self, key: u64, url: &str, w: u32, h: u32) {
+        self.ask(key, url, w, h, false);
+    }
+
+    /// Asks for a logo: the whole picture fitted inside `w` × `h`, its transparency kept.
+    pub fn want_logo(&mut self, key: u64, url: &str, w: u32, h: u32) {
+        self.ask(key, url, w, h, true);
+    }
+
+    /// A ready picture's size in pixels.
+    pub fn size(&self, key: u64) -> Option<(u32, u32)> {
+        match self.slots.get(&key) {
+            Some(Slot::Ready { wh, .. }) => Some(*wh),
+            _ => None,
+        }
+    }
+
+    fn ask(&mut self, key: u64, url: &str, w: u32, h: u32, logo: bool) {
         if url.is_empty() {
             self.slots.entry(key).or_insert(Slot::Failed);
             return;
         }
         match self.slots.get(&key) {
             None | Some(Slot::Asked) => {
-                self.chan.want(key, url, w, h);
+                if logo {
+                    self.chan.want_logo(key, url, w, h);
+                } else {
+                    self.chan.want(key, url, w, h);
+                }
                 self.slots.insert(key, Slot::Asked);
             }
             _ => {}
@@ -43,7 +64,7 @@ impl Pics {
     /// The texture for `key` and how far its fade-in has come, once it is on the GPU.
     pub fn get(&mut self, key: u64, now: f32, frame: u64) -> Option<(u32, f32)> {
         match self.slots.get_mut(&key) {
-            Some(Slot::Ready { tex, at, used }) => {
+            Some(Slot::Ready { tex, at, used, .. }) => {
                 *used = frame;
                 Some((*tex, ((now - *at) / 0.25).clamp(0.0, 1.0)))
             }
@@ -81,10 +102,10 @@ impl Pics {
             if *row < pic.h {
                 break;
             }
-            let (key, tex) = (*key, *tex);
+            let (key, tex, wh) = (*key, *tex, (pic.w, pic.h));
             self.uploads.pop_front();
             if matches!(self.slots.get(&key), Some(Slot::Asked)) {
-                self.slots.insert(key, Slot::Ready { tex, at: now, used: frame });
+                self.slots.insert(key, Slot::Ready { tex, at: now, used: frame, wh });
                 self.last_ready = now;
                 changed = true;
             } else {

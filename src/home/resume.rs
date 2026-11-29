@@ -31,7 +31,7 @@ impl Home {
                 row.cards = cards;
             }
             (None, false) => {
-                self.rows.insert(0, RowView { order: 0, gen, title: "Continue Watching".into(), more: None, cards, focus: 0, scroll: 0.0, glide: 0.0, target: 0.0 });
+                self.rows.insert(0, RowView { order: 0, gen, title: "Continue Watching".into(), from: String::new(), more: None, see_all: false, two_lines: false, cards, focus: 0, scroll: 0.0, glide: 0.0, target: 0.0 });
                 self.focus_row = if self.touched { self.focus_row + 1 } else { 0 };
             }
             (None, true) => {}

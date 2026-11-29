@@ -9,6 +9,7 @@ pub const BUTTON: u64 = 2;
 pub const CAST: u64 = 3;
 pub const SEASON: u64 = 4;
 pub const EPISODE: u64 = 5;
+pub const STAR: u64 = 6;
 
 /// A spot in 1080p units.
 pub fn spot(s: f32, x: f32, y: f32, w: f32, h: f32, zone: u64, n: usize) {
@@ -23,7 +24,9 @@ impl Detail {
         let n = crate::point::n(id) as usize;
         let (zone, season, episode) = (self.zone, self.season, self.episode);
         match crate::point::zone(id) {
-            BUTTON if n < 2 || self.trailer_id().is_some() => self.zone = Zone::Buttons(n.min(2)),
+            BACK => self.zone = Zone::Back,
+            BUTTON if n < self.buttons().len() => self.zone = Zone::Buttons(n),
+            STAR if n < 5 => self.zone = Zone::Stars(n),
             CAST if n < self.cast().len() => self.zone = Zone::Cast(n),
             EPISODE if n < self.shown().len() => (self.zone, self.episode) = (Zone::Episodes, n),
             _ => {}

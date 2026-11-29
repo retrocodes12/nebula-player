@@ -188,6 +188,10 @@ fn addon_now() -> f64 {
 }
 
 impl Screen for Profiles {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Inherit
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         if let Some((id, keys)) = &mut self.typing {
             match keys.key(b) {

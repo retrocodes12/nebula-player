@@ -37,6 +37,8 @@ pub struct Row {
     /// Its place on Home: add-on first, then the catalog's place in the manifest.
     pub order: usize,
     pub title: String,
+    /// The add-on it comes from, by name (Home says "from <name>" under the row's).
+    pub from: String,
     pub items: Vec<Item>,
     /// For a row of half-watched titles: how far along each is (0 to 1). Empty otherwise.
     pub parts: Vec<f32>,
@@ -95,6 +97,12 @@ pub struct Meta {
     pub episodes: Vec<Episode>,
     /// The trailer's video id, when the catalog names one.
     pub trailer: Option<String>,
+    /// The years it ran ("2022–2026") as the add-on writes them, its status ("Ended"), country, writers and directors.
+    pub years: String,
+    pub status: String,
+    pub country: String,
+    pub writers: Vec<String>,
+    pub directors: Vec<String>,
 }
 
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -302,7 +310,21 @@ pub fn parse_meta(v: &Value, addon: usize) -> Option<Meta> {
     }
     // Specials (season 0) come after the seasons, as on the web player.
     episodes.sort_by_key(|e| (e.season == 0, e.season, e.number));
-    Some(Meta { item, genres: strings(m, "genres"), runtime: text(m, "runtime"), cast: strings(m, "cast"), episodes, trailer: crate::detail::trailer::of(m) })
+    let years = text(m, "releaseInfo");
+    let years = if years.len() >= 4 && years.as_bytes()[..4].iter().all(u8::is_ascii_digit) { years } else { String::new() };
+    Some(Meta {
+        item,
+        genres: strings(m, "genres"),
+        runtime: text(m, "runtime"),
+        cast: strings(m, "cast"),
+        episodes,
+        trailer: crate::detail::trailer::of(m),
+        years,
+        status: text(m, "status"),
+        country: text(m, "country"),
+        writers: strings(m, "writer"),
+        directors: strings(m, "director"),
+    })
 }
 
 pub fn parse_streams(v: &Value) -> Vec<Stream> {
@@ -357,7 +379,7 @@ pub fn load(agent: ureq::Agent, addons: Vec<String>, max_rows: usize, max_cards:
                 if order > max_rows {
                     break;
                 }
-                let (agent, tx, base, place) = (agent.clone(), tx.clone(), base.clone(), order);
+                let (agent, tx, base, place, from) = (agent.clone(), tx.clone(), base.clone(), order, addon.name.clone());
                 order += 1;
                 workers.push(std::thread::spawn(move || {
                     let Some(cat) = get_json(&agent, &format!("{base}/catalog/{kind}/{id}.json")) else {
@@ -370,7 +392,7 @@ pub fn load(agent: ureq::Agent, addons: Vec<String>, max_rows: usize, max_cards:
                     }
                     if !items.is_empty() {
                         let more = Some(More { base: base.clone(), kind: kind.clone(), id: id.clone(), addon: ix });
-                        let _ = tx.send(Msg::Row(Row { order: place, title: format!("{name} · {}", kind_label(&kind)), items, parts: Vec::new(), more }));
+                        let _ = tx.send(Msg::Row(Row { order: place, title: format!("{name} · {}", kind_label(&kind)), from: from.clone(), items, parts: Vec::new(), more }));
                     }
                 }));
             }

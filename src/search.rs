@@ -50,6 +50,10 @@ impl Search {
 }
 
 impl Screen for Search {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Here(crate::rail::Entry::Search)
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         if matches!(b, Button::Back | Button::Exit) {
             return Nav::Pop;

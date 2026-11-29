@@ -134,6 +134,22 @@ fn now_ms() -> f64 {
     crate::addonlist::now_ms()
 }
 
+/// Whether any add-on has a schedule (the og shows Guide on the rail only then): answered once, in the background.
+pub fn scan(sv: &Services) -> std::sync::mpsc::Receiver<bool> {
+    let (tx, rx) = channel();
+    let jobs: Vec<(String, String, String)> = sv.addons.iter().flat_map(|a| a.browsable().into_iter().filter(|(t, _, _)| !matches!(t.as_str(), "movie" | "series" | "anime")).map(move |(t, id, _)| (a.base.clone(), t, id))).collect();
+    let agent = sv.agent.clone();
+    std::thread::spawn(move || {
+        crate::ui::background();
+        let found = jobs.iter().any(|(base, kind, id)| {
+            addon::get_json(&agent, &format!("{base}/catalog/{}/{}.json", addon::url_part(kind), addon::url_part(id)))
+                .is_some_and(|d| d["metas"].as_array().is_some_and(|m| m.iter().any(|m| start(m).is_some() || is_live(m))))
+        });
+        let _ = tx.send(found);
+    });
+    rx
+}
+
 impl Guide {
     pub fn new(sv: &Services) -> Guide {
         let (tx, rx) = channel();
@@ -177,6 +193,10 @@ impl Guide {
 }
 
 impl Screen for Guide {
+    fn tab(&self) -> crate::rail::Tab {
+        crate::rail::Tab::Here(crate::rail::Entry::Guide)
+    }
+
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         self.held = false;
         let (lane, ix) = self.at;
@@ -184,7 +204,7 @@ impl Screen for Guide {
         match b {
             Button::Back | Button::Exit => return Nav::Pop,
             Button::Left if ix > 0 => self.at.1 -= 1,
-            Button::Left => return Nav::Pop,
+            Button::Left => return Nav::Rail,
             Button::Right if ix + 1 < len => self.at.1 += 1,
             Button::Up if lane > 0 => self.at = (lane - 1, self.pick(lane - 1)),
             Button::Down if lane + 1 < self.lanes.len() => self.at = (lane + 1, self.pick(lane + 1)),
