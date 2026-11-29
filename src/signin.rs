@@ -145,21 +145,21 @@ impl Screen for SignIn {
         crate::theme::header(r, t, s, "Your account", "Sign in to Nebula");
         let steps = ["Your add-ons, your list and where you stopped watching come with your account.", "On a phone or computer where you are signed in, scan the code on the right,", "or open play.rifflehq.in, go to Profile, and type this under Code from the TV:"];
         for (i, line) in steps.iter().enumerate() {
-            t.draw(r, REGULAR, px(crate::theme::BODY, s), CONTENT_X * s, (250.0 + 38.0 * i as f32) * s, line, INK_DIM);
+            t.draw(r, REGULAR, px(crate::theme::BODY, s), CONTENT_X * s, (176.0 + 38.0 * i as f32) * s, line, INK_DIM);
         }
         if let Some(code) = &self.code {
             let spaced: String = code.chars().map(|c| format!("{c} ")).collect();
-            t.draw(r, MONO, px(110.0, s), CONTENT_X * s, 580.0 * s, spaced.trim_end(), if self.expired { INK_FAINT } else { WHITE });
+            t.draw(r, MONO, px(110.0, s), CONTENT_X * s, 506.0 * s, spaced.trim_end(), if self.expired { INK_FAINT } else { WHITE });
         }
-        t.draw(r, REGULAR, px(crate::theme::BODY, s), CONTENT_X * s, 680.0 * s, &self.status, WHITE);
+        t.draw(r, REGULAR, px(crate::theme::BODY, s), CONTENT_X * s, 606.0 * s, &self.status, WHITE);
         if self.expired {
             // "Press OK for a new one": a click on it does the same.
-            crate::point::spot(CONTENT_X * s, 640.0 * s, (t.width(REGULAR, px(22.0, s), &self.status) / s + 20.0) * s, 60.0 * s, crate::point::id(1, 0));
+            crate::point::spot(CONTENT_X * s, 566.0 * s, (t.width(REGULAR, px(22.0, s), &self.status) / s + 20.0) * s, 60.0 * s, crate::point::id(1, 0));
         }
         t.draw(r, MONO, px(crate::theme::FACTS, s), CONTENT_X * s, 990.0 * s, "BACK: NOT NOW", INK_FAINT);
         if let (Some((n, dark)), false) = (&self.qr, self.expired) {
             // A white card with a quiet border, as scanners expect.
-            let (size, x0, y0) = (420.0, 1300.0, 300.0);
+            let (size, x0, y0) = (420.0, 1300.0, 226.0);
             r.rrect(x0 * s, y0 * s, size * s, size * s, 18.0 * s, WHITE);
             let cell = (size - 60.0) / *n as f32;
             for (i, on) in dark.iter().enumerate() {

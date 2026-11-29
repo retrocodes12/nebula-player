@@ -107,14 +107,14 @@ impl Screen for Join {
     fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
         let s = sv.s;
         crate::theme::header(r, t, s, "Watch party", "Join a watch party");
-        t.draw(r, REGULAR, px(crate::theme::SMALL, s), CONTENT_X * s, 200.0 * s, "The code is on the host's screen. Everyone watches together; play, pause and jumps follow the host.", INK_DIM);
+        t.draw(r, REGULAR, px(crate::theme::SMALL, s), CONTENT_X * s, 126.0 * s, "The code is on the host's screen. Everyone watches together; play, pause and jumps follow the host.", INK_DIM);
         let shown = if self.keys.text.is_empty() { "ABCDE".to_string() } else { self.keys.text.to_uppercase() };
-        t.draw(r, MONO, px(40.0, s), CONTENT_X * s, 290.0 * s, &shown, if self.keys.text.is_empty() { INK_FAINT } else { WHITE });
+        t.draw(r, MONO, px(40.0, s), CONTENT_X * s, 216.0 * s, &shown, if self.keys.text.is_empty() { INK_FAINT } else { WHITE });
         if !self.note.is_empty() {
-            t.draw(r, MEDIUM, px(crate::theme::SMALL, s), CONTENT_X * s, 340.0 * s, &self.note, INK_DIM);
+            t.draw(r, MEDIUM, px(crate::theme::SMALL, s), CONTENT_X * s, 266.0 * s, &self.note, INK_DIM);
         }
         if !self.waiting {
-            self.keys.draw(r, t, s, 530.0, 380.0);
+            self.keys.draw(r, t, s, 530.0, 306.0);
         }
     }
 

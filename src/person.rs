@@ -53,7 +53,7 @@ impl Person {
         std::thread::spawn(move || {
             let _ = tx.send(api::get(&agent, &path, false).map(|j| entries(&j)));
         });
-        Person { name: name.to_string(), all: Vec::new(), kinds: Vec::new(), kind: 0, on_chips: false, grid: Grid::new(&sv.loader, 6, CONTENT_X, 320.0), rx: Some(rx), status: "Loading\u{2026}".into() }
+        Person { name: name.to_string(), all: Vec::new(), kinds: Vec::new(), kind: 0, on_chips: false, grid: Grid::new(&sv.loader, 6, CONTENT_X, 246.0), rx: Some(rx), status: "Loading\u{2026}".into() }
     }
 
     fn fill(&mut self, r: &mut Renderer, sv: &Services) {
@@ -132,15 +132,15 @@ impl Screen for Person {
         let s = sv.s;
         self.grid.draw(r, t, sv);
         r.fill(0.0, 0.0, 1920.0 * s, 290.0 * s, BLACK);
-        crate::point::cover(0.0, 0.0, 1920.0 * s, 290.0 * s);
+        crate::point::cover(0.0, 0.0, 1920.0 * s, 216.0 * s);
         theme::header(r, t, s, &self.status, &self.name);
         if self.kinds.len() > 1 {
             let names: Vec<String> = self.kinds.iter().map(|k| KINDS[*k].1.to_string()).collect();
             let focused = self.on_chips.then_some(self.kind);
-            theme::tabs(r, t, s, CONTENT_X - 18.0, 192.0, &names, self.kind, focused, &|i| crate::point::id(CHIPS, i as u64));
+            theme::tabs(r, t, s, CONTENT_X, 118.0, &names, self.kind, focused, &|i| crate::point::id(CHIPS, i as u64));
         }
         if self.all.is_empty() && self.rx.is_none() {
-            t.draw(r, REGULAR, px(theme::BODY, s), CONTENT_X * s, 340.0 * s, &self.status, theme::INK2);
+            t.draw(r, REGULAR, px(theme::BODY, s), CONTENT_X * s, 266.0 * s, &self.status, theme::INK2);
         }
     }
 

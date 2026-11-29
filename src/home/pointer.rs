@@ -30,6 +30,7 @@ impl Home {
                     return false;
                 }
                 if self.feat.button.take().is_some() {
+                    self.feat.spot = None;
                     self.hero.shown = None; // the hero follows the card again
                 }
                 (self.focus_row, self.rows[ri].focus) = (ri, col);

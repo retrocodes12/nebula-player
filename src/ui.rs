@@ -82,6 +82,10 @@ pub trait Screen {
     }
     /// Gives its textures back before the screen is dropped.
     fn close(&mut self, _r: &mut Renderer) {}
+    /// Closing this page means Home must load again (the add-ons changed): the rail closes pages without Back.
+    fn reload_on_leave(&self) -> bool {
+        false
+    }
     /// Whether the og's rail shows over this page, and which entry it lights.
     fn tab(&self) -> crate::rail::Tab {
         crate::rail::Tab::None
@@ -155,8 +159,13 @@ pub fn weekday() -> &'static str {
 
 /// Today's date here, as add-ons write dates: "2026-11-29".
 pub fn today() -> String {
+    date_in(0)
+}
+
+/// The date `days` from today (negative: before it), as add-ons write dates.
+pub fn date_in(days: i64) -> String {
     let tm = unsafe {
-        let now = time(std::ptr::null_mut());
+        let now = time(std::ptr::null_mut()) + (days * 86_400) as std::ffi::c_long;
         let mut tm: Tm = std::mem::zeroed();
         localtime_r(&now, &mut tm);
         tm

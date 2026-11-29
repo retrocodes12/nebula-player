@@ -212,14 +212,14 @@ impl Screen for Connect {
             (None, Some(c)) => format!("Connected{} \u{b7} The films and episodes you watch are added to your {} history \u{b7} Every device on this profile reports", if c.user.is_empty() { String::new() } else { format!(" as {}", c.user) }, self.name),
             _ => format!("Adds the films and episodes you watch to your {} history \u{b7} Sign in with a code, nothing is typed here", self.name),
         };
-        crate::theme::para(r, t, s, CONTENT_X, 220.0, 1000.0, &words, INK_DIM, 4);
-        let y = 360.0;
+        crate::theme::para(r, t, s, CONTENT_X, 146.0, 1000.0, &words, INK_DIM, 4);
+        let y = 286.0;
         match (&self.code, self.connected()) {
             (Some((_, user, qr)), _) => {
                 t.draw(r, MONO, px(64.0, s), CONTENT_X * s, (y + 60.0) * s, user, WHITE);
                 crate::theme::button(r, t, s, CONTENT_X, y + 110.0, "Cancel", false, true, Some(crate::point::id(1, 0)));
                 if let Some(qr) = qr {
-                    draw_qr(r, s, qr, 1300.0, 200.0, 420.0);
+                    draw_qr(r, s, qr, 1300.0, 126.0, 420.0);
                 }
             }
             (None, Some(_)) => {

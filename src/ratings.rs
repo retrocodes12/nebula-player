@@ -11,6 +11,13 @@ fn doc() -> &'static Mutex<Option<Value>> {
     DOC.get_or_init(|| Mutex::new(None))
 }
 
+/// Lets the ratings read go (another account or profile signed in: they are read again).
+pub fn forget() {
+    if let Ok(mut d) = doc().lock() {
+        *d = None;
+    }
+}
+
 /// Reads the account's ratings once, in the background (a title page asks for it as it opens).
 pub fn load(agent: &ureq::Agent) {
     if doc().lock().map_or(true, |d| d.is_some()) {

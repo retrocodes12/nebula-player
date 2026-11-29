@@ -29,30 +29,34 @@ pub struct Library {
     rx: Option<Receiver<Vec<Item>>>,
     up_rx: Option<Receiver<Vec<Item>>>,
     upcoming: Option<Vec<Item>>,
+    /// A computer shares its downloads: "On your computer" is a tab (the og shows it only then).
+    pc: bool,
+    pc_rx: Option<Receiver<bool>>,
     /// The tab changed: the grid takes its titles at the next pump (that has the renderer).
     refill: bool,
     status: String,
 }
 
-/// The next episode to come of each saved show (from today on), soonest first: a card each, its episode and date
-/// under its name.
+/// The og's Upcoming: the episodes of the saved shows (25 at most) out from eight days ago to 45 days ahead,
+/// soonest first, 60 at most; a card each, its episode and date under its name.
 fn upcoming(agent: ureq::Agent, addons: Vec<std::sync::Arc<addon::Addon>>, shows: Vec<Item>) -> Receiver<Vec<Item>> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let today = crate::ui::today();
+        crate::ui::background();
+        let (floor, horizon) = (crate::ui::date_in(-8), crate::ui::date_in(45));
         let mut out: Vec<(String, Item)> = Vec::new();
-        for show in shows.into_iter().filter(|i| i.kind == "series") {
+        for show in shows.into_iter().filter(|i| i.kind == "series").take(25) {
             let (mtx, mrx) = channel();
             addon::fetch_meta(agent.clone(), addons.clone(), show.clone(), mtx);
             let Ok(Some(meta)) = mrx.recv() else { continue };
-            if let Some(e) = meta.episodes.iter().filter(|e| e.season != 0 && e.released.as_str() >= today.as_str()).min_by(|a, b| a.released.cmp(&b.released)) {
+            for e in meta.episodes.iter().filter(|e| !e.released.is_empty() && e.released.as_str() >= floor.as_str() && e.released.as_str() <= horizon.as_str()) {
                 let mut card = show.clone();
                 card.year = format!("S{} E{} \u{b7} {}", e.season, e.number, crate::detail::date_words(&e.released));
                 out.push((e.released.clone(), card));
             }
         }
         out.sort_by(|a, b| a.0.cmp(&b.0));
-        let _ = tx.send(out.into_iter().map(|(_, i)| i).collect());
+        let _ = tx.send(out.into_iter().take(60).map(|(_, i)| i).collect());
     });
     rx
 }
@@ -60,7 +64,12 @@ fn upcoming(agent: ureq::Agent, addons: Vec<std::sync::Arc<addon::Addon>>, shows
 impl Library {
     pub fn new(sv: &Services) -> Library {
         let grid = Grid::new(&sv.loader, 6, CONTENT_X, GRID_Y).on_page(1728.0, 1060.0);
-        let mut me = Library { grid, tab: 0, on_tabs: None, on_empty: false, list: None, rx: None, up_rx: None, upcoming: None, refill: false, status: String::new() };
+        let (ptx, prx) = channel();
+        let agent = sv.agent.clone();
+        std::thread::spawn(move || {
+            let _ = ptx.send(crate::pc::find(&agent).is_some());
+        });
+        let mut me = Library { grid, tab: 0, on_tabs: None, on_empty: false, list: None, rx: None, up_rx: None, upcoming: None, pc: false, pc_rx: Some(prx), refill: false, status: String::new() };
         match account::load_creds() {
             None => me.status = "Sign in to see My List: Settings, then Sign in.".into(),
             Some(creds) => {
@@ -124,7 +133,7 @@ impl Screen for Library {
             match b {
                 Button::Left if at == 0 => return Nav::Rail,
                 Button::Left => self.on_tabs = Some(at - 1),
-                Button::Right if at + 1 < TABS.len() => self.on_tabs = Some(at + 1),
+                Button::Right if at + 1 < self.tabs() => self.on_tabs = Some(at + 1),
                 Button::Ok => return self.choose(at, sv),
                 Button::Down if empty_list => (self.on_tabs, self.on_empty) = (None, true),
                 Button::Down if !self.grid.is_empty() => {
@@ -169,6 +178,10 @@ impl Screen for Library {
             self.list = Some(list);
             self.refill = true;
         }
+        if let Some(found) = self.pc_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            (self.pc, self.pc_rx) = (found, None);
+            changed = true;
+        }
         if let Some(list) = self.up_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.up_rx = None;
             self.upcoming = Some(list);
@@ -196,7 +209,7 @@ impl Screen for Library {
         t.draw(r, BOLD, px(theme::TITLE, s), LEFT * s, (theme::TITLE_Y + oy) * s, "Library", INK);
         // The tabs (`.seg`): a pill with a hairline edge, the chosen one white.
         let ty = TABS_Y + oy;
-        let widths: Vec<f32> = TABS.iter().map(|l| t.width(crate::text::MEDIUM, px(18.0, s), l) / s + 42.0).collect();
+        let widths: Vec<f32> = TABS[..self.tabs()].iter().map(|l| t.width(crate::text::MEDIUM, px(18.0, s), l) / s + 42.0).collect();
         let total: f32 = widths.iter().sum::<f32>() + 8.0;
         r.ring(LEFT * s, ty * s, total * s, 51.0 * s, 25.5 * s, (1.0 * s).max(1.0), theme::HAIR);
         let mut x = LEFT + 4.0;
@@ -233,7 +246,7 @@ impl Screen for Library {
     fn hover(&mut self, id: u64, _sv: &Services) -> bool {
         let n = crate::point::n(id) as usize;
         match crate::point::zone(id) {
-            TAB if n < TABS.len() && self.on_tabs != Some(n) => {
+            TAB if n < self.tabs() && self.on_tabs != Some(n) => {
                 (self.on_tabs, self.on_empty) = (Some(n), false);
                 true
             }
@@ -252,6 +265,11 @@ impl Screen for Library {
 }
 
 impl Library {
+    /// How many tabs show: "On your computer" only while a computer shares.
+    fn tabs(&self) -> usize {
+        if self.pc { TABS.len() } else { TABS.len() - 1 }
+    }
+
     /// The og's empty My List: a bookmark, "Nothing saved yet", how to save, and a way back to Home.
     fn draw_empty(&self, r: &mut Renderer, t: &mut Text, s: f32, y: f32) {
         let cx = 136.0 + 864.0;

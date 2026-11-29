@@ -5,7 +5,7 @@
 //! is, its size and seeds, its quality plate and badge pictures, who has it in pills
 //! and a play disc, and the file's name at its foot. A row that opens a page is a
 //! plain link row.
-use super::{plain, Focus, Row, Streams, BACK, BACKDROP, CARD, CHIP, GAP, HERO_H, LIST_W, LIST_X};
+use super::{plain, Focus, Row, Streams, BACK, BACKDROP, CARD, CHIP, GAP, HEAD, HERO_H, LIST_W, LIST_X};
 use crate::addon::Stream;
 use crate::release;
 use crate::render::{alpha, Renderer, BLACK, WHITE};
@@ -16,10 +16,13 @@ use crate::ui::{px, Services};
 /// The add-on's own words for a row, without what the row already shows: its resolution and marks, the
 /// add-on's name, and bare punctuation ("[RD+] Torrentio 4k" → "[RD+]"; "Comet | 4K" → "").
 pub(super) fn own_words(label: &str, addon: &str) -> String {
-    // The add-on's whole name goes (the og's `cleanStreamName`): "Fixture" stays for "Fixture Streams".
-    let lower = label.to_lowercase();
-    let label = match lower.find(&addon.to_lowercase()).filter(|_| !addon.is_empty()) {
-        Some(at) => format!("{} {}", &label[..at], &label[at + addon.len()..]),
+    // The add-on's whole name goes (the og's `cleanStreamName`): "Fixture" stays for "Fixture Streams". Matched
+    // word by word, case aside, so nothing is cut at a place found in another spelling of the text.
+    let words: Vec<&str> = label.split_whitespace().collect();
+    let name: Vec<&str> = addon.split_whitespace().collect();
+    let at = (!name.is_empty() && words.len() >= name.len()).then(|| (0..=words.len() - name.len()).find(|i| words[*i..*i + name.len()].iter().zip(&name).all(|(a, b)| a.to_lowercase() == b.to_lowercase()))).flatten();
+    let label = match at {
+        Some(i) => words[..i].iter().chain(&words[i + name.len()..]).copied().collect::<Vec<_>>().join(" "),
         None => label.to_string(),
     };
     label.split_whitespace().filter(|w| w.chars().any(|c| c.is_alphanumeric())).collect::<Vec<_>>().join(" ")
@@ -170,8 +173,14 @@ impl Streams {
 
     fn paint_rows(&mut self, r: &mut Renderer, t: &mut Text, s: f32, oy: f32) {
         let shown = self.shown();
+        let last = shown.first().is_some_and(|i| self.is_last(*i));
         let mut y = self.list_y() + oy;
         for (at, i) in shown.iter().enumerate() {
+            if last && at < 2 {
+                let head = if at == 0 { "Last played" } else { "Others" };
+                t.draw(r, SEMIBOLD, px(26.0, s), LIST_X * s, (y + 4.0 + 26.1) * s, head, INK);
+                y += HEAD;
+            }
             let row = &self.rows[*i];
             let h = height(row);
             let top = y;

@@ -97,7 +97,7 @@ impl Pc {
         std::thread::spawn(move || {
             let _ = tx.send(find(&agent).and_then(|live| list(&agent, &live, &viewer).map(|l| (live, l))));
         });
-        Pc { grid: Grid::new(&sv.loader, 6, CONTENT_X, 270.0), rx: Some(rx), found: None, status: "Looking for your computer\u{2026}".into() }
+        Pc { grid: Grid::new(&sv.loader, 6, CONTENT_X, 196.0), rx: Some(rx), found: None, status: "Looking for your computer\u{2026}".into() }
     }
 }
 
@@ -147,13 +147,13 @@ impl Screen for Pc {
         let s = sv.s;
         self.grid.draw(r, t, sv);
         r.fill(0.0, 0.0, 1920.0 * s, 236.0 * s, BLACK);
-        crate::point::cover(0.0, 0.0, 1920.0 * s, 236.0 * s);
+        crate::point::cover(0.0, 0.0, 1920.0 * s, 162.0 * s);
         theme::header(r, t, s, "My List", "On your computer");
         if let Some((live, _)) = &self.found {
-            theme::draw_facts(r, t, s, CONTENT_X, 196.0, &format!("Downloaded on {} \u{b7} they play from there", live.name).to_uppercase(), theme::INK3);
+            theme::draw_facts(r, t, s, CONTENT_X, 122.0, &format!("Downloaded on {} \u{b7} they play from there", live.name).to_uppercase(), theme::INK3);
         }
         if !self.status.is_empty() {
-            theme::para(r, t, s, CONTENT_X, 290.0, 1300.0, &self.status, theme::INK2, 3);
+            theme::para(r, t, s, CONTENT_X, 216.0, 1300.0, &self.status, theme::INK2, 3);
         }
     }
 

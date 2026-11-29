@@ -279,6 +279,10 @@ impl Addons {
 }
 
 impl Screen for Addons {
+    fn reload_on_leave(&self) -> bool {
+        self.changed
+    }
+
     fn tab(&self) -> crate::rail::Tab {
         crate::rail::Tab::Here(crate::rail::Entry::Addons)
     }

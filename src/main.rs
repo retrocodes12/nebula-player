@@ -366,6 +366,7 @@ fn main() {
             // Signed in: Home starts over from the account's add-ons.
             app.reload = false;
             app.rescan_guide();
+            ratings::forget();
             app.home.reset(&mut r);
             app.sv.addons.clear();
             // Another profile may be watching now: its own history, list and settings.

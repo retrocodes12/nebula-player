@@ -235,6 +235,8 @@ impl Home {
             Button::Left if row.focus > 0 => row.focus -= 1,
             Button::Down if self.focus_row + 1 < rows => self.focus_row += 1,
             Button::Up if self.focus_row > 0 => self.focus_row -= 1,
+            // A half-watched title opens its streams to go on (the og's Continue Watching); any other, its page.
+            Button::Ok if row.wide() => return Nav::Push(Box::new(crate::streams::Streams::resume(&row.cards[row.focus].item, sv))),
             Button::Ok => return Nav::Push(Box::new(Detail::new(row.cards[row.focus].item.clone(), sv))),
             _ => return Nav::Stay,
         }
@@ -337,7 +339,7 @@ impl Home {
             self.finish_upload(r, u);
             changed = true;
         }
-        if self.feat.button.is_some() {
+        if self.feat.button.is_some() && self.feat.spot.is_none() {
             self.follow_featured(t);
         } else {
             self.follow_hero(t);

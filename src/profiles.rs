@@ -243,10 +243,10 @@ impl Screen for Profiles {
     fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
         let s = sv.s;
         theme::header(r, t, s, "Settings \u{b7} Profile", "Profiles");
-        theme::draw_facts(r, t, s, LEFT, 196.0, "UP TO SIX \u{b7} EACH HAS ITS OWN HISTORY, MY LIST AND SETTINGS", INK3);
+        theme::draw_facts(r, t, s, LEFT, 122.0, "UP TO SIX \u{b7} EACH HAS ITS OWN HISTORY, MY LIST AND SETTINGS", INK3);
         let list = Profiles::list(sv);
         for i in 0..=list.len().min(MOST - 1) {
-            let y = 236.0 + i as f32 * 112.0;
+            let y = 162.0 + i as f32 * 112.0;
             let here = self.at == i;
             let Some(p) = list.get(i) else {
                 if list.len() < MOST {
@@ -288,9 +288,9 @@ impl Screen for Profiles {
             r.fill(0.0, 0.0, 1920.0 * s, 1080.0 * s, [0, 0, 0, 252]);
             crate::point::cover_all(1920.0 * s, 1080.0 * s);
             theme::header(r, t, s, "Profiles", "Name");
-            t.draw(r, MEDIUM, px(theme::HEAD, s), LEFT * s, 260.0 * s, if keys.text.is_empty() { "Who is it?" } else { keys.text.as_str() }, if keys.text.is_empty() { INK3 } else { INK });
-            r.rrect(LEFT * s, 284.0 * s, 700.0 * s, 2.0 * s, 1.0 * s, theme::accent());
-            keys.draw(r, t, s, 530.0, 380.0);
+            t.draw(r, MEDIUM, px(theme::HEAD, s), LEFT * s, 186.0 * s, if keys.text.is_empty() { "Who is it?" } else { keys.text.as_str() }, if keys.text.is_empty() { INK3 } else { INK });
+            r.rrect(LEFT * s, 210.0 * s, 700.0 * s, 2.0 * s, 1.0 * s, theme::accent());
+            keys.draw(r, t, s, 530.0, 306.0);
         }
         if sv.now < self.note.1 {
             theme::toast(r, t, s, &self.note.0);

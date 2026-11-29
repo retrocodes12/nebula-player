@@ -54,12 +54,11 @@ impl Detail {
             r.image(tex, ART_X * s, 0.0, aw * s, ah * s, 0.0, uv, alpha(WHITE, a));
         }
         bands(r, s, ART_X, 0.0, aw, ah, &[(0.0, 1.0), (0.26, 0.66), (0.52, 0.22), (0.74, 0.0)], true);
-        bands(r, s, ART_X, 0.0, aw, ah, &[(0.0, 0.24), (0.28, 0.04), (0.62, 0.58), (1.0, 0.86)], false);
-        // `.det-dim`: the backdrop steps back as the page scrolls.
+        // `.det-dim`, the backdrop stepping back as the page scrolls, is folded into the downward fade (black over
+        // black at `dim`, then at `a`, is black at a + dim·(1 − a)): one layer the size of the screen less to paint.
         let dim = (self.scroll / 560.0).min(0.78);
-        if dim > 0.0 {
-            r.fill(ART_X * s, 0.0, aw * s, ah * s, alpha(BLACK, dim));
-        }
+        let with_dim = |a: f32| a + dim * (1.0 - a);
+        bands(r, s, ART_X, 0.0, aw, ah, &[(0.0, with_dim(0.24)), (0.28, with_dim(0.04)), (0.62, with_dim(0.58)), (1.0, with_dim(0.86))], false);
         // The round back button (`.topbar .iconbtn`).
         let (bx, by) = (LEFT, 26.0 + oy);
         r.rrect(bx * s, by * s, 50.0 * s, 50.0 * s, 25.0 * s, theme::FILL);

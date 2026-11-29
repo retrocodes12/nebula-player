@@ -24,8 +24,9 @@ const BACKDROP: u64 = 1;
 const LIST_X: f32 = 136.0;
 const LIST_W: f32 = 1600.0;
 const HERO_H: f32 = 400.0;
-/// Cards are this far apart (`.sgrp { gap: 10px }`).
+/// Cards are this far apart (`.sgrp { gap: 10px }`); a head over a group of them takes this much.
 const GAP: f32 = 10.0;
+const HEAD: f32 = 46.0;
 
 struct Row {
     stream: Stream,
@@ -103,6 +104,8 @@ pub struct Streams {
     order: Vec<usize>,
     /// A row that opens a web page, shown as a code to scan.
     link: Option<link::Link>,
+    /// The show of an episode opened from Continue Watching, while it is looked up.
+    show_rx: Option<Receiver<Option<addon::Meta>>>,
 }
 
 /// A line of an add-on's text without the little pictures add-ons decorate it
@@ -120,13 +123,37 @@ impl Streams {
         let asked = sv.addons.iter().filter(|a| a.offers("stream", &watch.kind, &watch.id)).map(|a| (a.name.clone(), None)).collect();
         let mut pics = Pics::new(&sv.loader);
         pics.want(BACKDROP, &watch.back, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
-        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, notice: (String::new(), 0.0), pics, opened: None, picked: false, asked, chosen: None, shelf: false, played: false, failed: Vec::new(), retry: false, order: Vec::new(), link: None }
+        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, notice: (String::new(), 0.0), pics, opened: None, picked: false, asked, chosen: None, shelf: false, played: false, failed: Vec::new(), retry: false, order: Vec::new(), link: None, show_rx: None }
     }
 
     /// The rows the chosen chip lets through, with their place in the whole list. A row that can neither play
     /// nor open a page (a torrent with no link service) is not shown, as the og's TV list does not.
     fn shown(&self) -> Vec<usize> {
-        self.order.iter().copied().filter(|i| self.only.as_ref().map_or(true, |a| &self.rows[*i].addon == a) && (!self.rows[*i].stream.url.is_empty() || self.rows[*i].page.is_some())).collect()
+        let mut v: Vec<usize> = self.order.iter().copied().filter(|i| self.only.as_ref().map_or(true, |a| &self.rows[*i].addon == a) && (!self.rows[*i].stream.url.is_empty() || self.rows[*i].page.is_some())).collect();
+        // The release played last time heads the list (the og's "Last played", issue #20).
+        if let Some(at) = v.iter().position(|i| self.is_last(*i)) {
+            let i = v.remove(at);
+            v.insert(0, i);
+        }
+        v
+    }
+
+    /// Row `i` is the release chosen for this title last time.
+    fn is_last(&self, i: usize) -> bool {
+        let row = &self.rows[i];
+        !row.stream.url.is_empty() && self.last.as_ref().is_some_and(|sig| row.addon == sig.addon && crate::play::matches(&row.stream, sig))
+    }
+
+    /// The list's heads (`.streamsec .rowhead`): "Last played" over the first card when it is last time's, then
+    /// "Others" over the rest. Their room above card `at`.
+    fn heads_over(&self, shown: &[usize], at: usize) -> f32 {
+        let last = shown.first().is_some_and(|i| self.is_last(*i));
+        match at {
+            _ if !last => 0.0,
+            0 => HEAD,
+            _ if shown.len() > 1 => 2.0 * HEAD,
+            _ => HEAD,
+        }
     }
 
     /// The add-on chips show only when two add-ons or more sent streams (the og's `updateStreamFilters`).
@@ -141,7 +168,7 @@ impl Streams {
 
     /// Where a shown card starts on the page, and how tall it is.
     fn card_at(&self, shown: &[usize], at: usize) -> (f32, f32) {
-        let mut y = self.list_y();
+        let mut y = self.list_y() + self.heads_over(shown, at);
         for i in shown.iter().take(at) {
             y += look::height(&self.rows[*i]) + GAP;
         }
@@ -196,6 +223,26 @@ impl Streams {
             "" if self.shelf => "same",
             mode => mode,
         }
+    }
+
+    /// Continue Watching's way in (the og's): a half-watched film or episode opens its streams to go on. An episode's
+    /// show is looked up meanwhile, so the next one can follow it (`series`, filled when it comes).
+    pub fn resume(item: &crate::addon::Item, sv: &Services) -> Streams {
+        let show_id = item.id.split(':').next().unwrap_or("").to_string();
+        let parts: Vec<&str> = item.id.split(':').collect();
+        let episode = match (item.kind.as_str(), parts.get(1), parts.get(2)) {
+            ("series", Some(se), Some(ep)) => format!("S{se}E{ep} \u{b7} {}", item.name),
+            _ => String::new(),
+        };
+        let watch = Watch { kind: item.kind.clone(), id: item.id.clone(), name: item.name.clone(), poster: item.poster.clone(), back: item.background.clone() };
+        let mut me = Streams::new(watch, &item.year, &episode, None, sv);
+        if !episode.is_empty() {
+            let (tx, rx) = channel();
+            let show = crate::addon::Item { id: show_id, ..item.clone() };
+            addon::fetch_meta(sv.agent.clone(), sv.addons.clone(), show, tx);
+            me.show_rx = Some(rx);
+        }
+        me
     }
 
     /// A title the TV's home app (Shelf) sends to play (`{type, id, name, poster, background}`).
@@ -338,6 +385,20 @@ impl Screen for Streams {
     }
 
     fn pump(&mut self, r: &mut Renderer, _t: &mut Text, sv: &Services) -> bool {
+        // The show of a Continue Watching episode came: the next episode can follow, the hero names the episode.
+        if let Some(Ok(answer)) = self.show_rx.as_ref().map(|rx| rx.try_recv()) {
+            self.show_rx = None;
+            if let Some(meta) = answer {
+                if let Some(e) = meta.episodes.iter().find(|e| e.id == self.watch.id) {
+                    self.episode = format!("S{}E{} \u{b7} {}", e.season, e.number, e.title);
+                }
+                if self.watch.back.is_empty() && !meta.item.background.is_empty() {
+                    self.watch.back = meta.item.background.clone();
+                    self.pics.want(BACKDROP, &self.watch.back, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
+                }
+                self.series = Some(Arc::new(Series { episodes: meta.episodes }));
+            }
+        }
         let mut changed = self.pics.pump(r, sv.now, sv.frame);
         if self.shelf && !self.done && self.asked.is_empty() && sv.addons_in {
             self.ask_again(sv);

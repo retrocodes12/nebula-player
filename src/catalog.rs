@@ -21,7 +21,7 @@ pub struct Catalog {
 
 impl Catalog {
     pub fn new(title: &str, more: More, sv: &Services) -> Catalog {
-        let mut me = Catalog { title: title.to_string(), more, grid: Grid::new(&sv.loader, 6, CONTENT_X, 240.0), rx: None, ended: false, status: "Loading…".into() };
+        let mut me = Catalog { title: title.to_string(), more, grid: Grid::new(&sv.loader, 6, CONTENT_X, 166.0), rx: None, ended: false, status: "Loading…".into() };
         me.ask(sv);
         me
     }
@@ -86,11 +86,11 @@ impl Screen for Catalog {
         let s = sv.s;
         self.grid.draw(r, t, sv);
         r.fill(0.0, 0.0, 1920.0 * s, 206.0 * s, BLACK);
-        crate::point::cover(0.0, 0.0, 1920.0 * s, 206.0 * s);
+        crate::point::cover(0.0, 0.0, 1920.0 * s, 132.0 * s);
         let count = if self.grid.len() == 0 { String::new() } else { format!("{} titles{}", self.grid.len(), if self.ended { "" } else { " so far" }) };
         theme::header(r, t, s, &count, &self.title);
         if !self.status.is_empty() {
-            t.draw(r, REGULAR, px(theme::BODY, s), CONTENT_X * s, 280.0 * s, &self.status, theme::INK2);
+            t.draw(r, REGULAR, px(theme::BODY, s), CONTENT_X * s, 206.0 * s, &self.status, theme::INK2);
         }
     }
 

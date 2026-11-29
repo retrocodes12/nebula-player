@@ -70,6 +70,7 @@ impl App {
             return;
         }
         while let Some(mut closed) = self.stack.pop() {
+            self.reload |= closed.reload_on_leave();
             closed.close(r);
         }
         let sv = &self.sv;
@@ -231,7 +232,8 @@ impl App {
         if self.lit().is_none() {
             self.rail.focus = None;
         }
-        if self.sv.addons_in && !self.guide_asked {
+        // After Home's own first rows (the look-up reads catalogs too, and a TV has little to spare at launch).
+        if self.sv.addons_in && !self.guide_asked && self.sv.now > 10.0 {
             self.guide_asked = true;
             self.guide_scan = Some(crate::guide::scan(&self.sv));
         }

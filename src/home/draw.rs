@@ -171,15 +171,16 @@ impl Home {
         // The buttons: Resume for a half-watched title, else Details and My List; lit only while the focus is on them.
         let spot = |n: u64| Some(crate::point::id(pointer::HERO, n));
         let by = buttons_y + 4.0;
-        let first = if hero.cw && !on_feat { "Resume" } else { "Details" };
+        let spotlit = feat.spot.is_some();
+        let first = if hero.cw && (spotlit || !on_feat) { "Resume" } else { "Details" };
         let w = theme::button(r, t, s, CONTENT_X, by, first, true, feat.button == Some(0), spot(0));
-        if !hero.cw || on_feat {
+        if !hero.cw || (on_feat && !spotlit) {
             let listed = if on_feat { feat.listed } else { hero.listed };
             let list = if listed { "\u{2713} In My List" } else { "+ My List" };
             theme::button(r, t, s, CONTENT_X + w + 10.0, by - 1.0, list, false, feat.button == Some(1), spot(1));
         }
         // The carousel's dots, at the hero's right (`.hf-dots`), only while it is the carousel on show.
-        if on_feat && feat.items.len() > 1 {
+        if on_feat && !spotlit && feat.items.len() > 1 {
             let n = feat.items.len();
             for i in 0..n {
                 let dx = 1880.0 - (n - i) as f32 * 14.0;

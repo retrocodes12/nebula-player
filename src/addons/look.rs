@@ -17,9 +17,9 @@ impl Addons {
         match &self.mode {
             Mode::Confirm { new, name, was, .. } => {
                 theme::header(r, t, s, "Configure", &format!("Replace {was}?"));
-                theme::para(r, t, s, LEFT, 220.0, 1200.0, &format!("{name} from {} will take its place.", configure::host_of(new)), INK2, 2);
-                let w = theme::button(r, t, s, LEFT, 300.0, "Replace", true, true, Some(crate::point::id(pointer::CONFIRM, 0)));
-                theme::button(r, t, s, LEFT + w + 16.0, 300.0, "Cancel", false, false, Some(crate::point::id(pointer::CONFIRM, 1)));
+                theme::para(r, t, s, LEFT, 146.0, 1200.0, &format!("{name} from {} will take its place.", configure::host_of(new)), INK2, 2);
+                let w = theme::button(r, t, s, LEFT, 226.0, "Replace", true, true, Some(crate::point::id(pointer::CONFIRM, 0)));
+                theme::button(r, t, s, LEFT + w + 16.0, 226.0, "Cancel", false, false, Some(crate::point::id(pointer::CONFIRM, 1)));
                 theme::draw_facts(r, t, s, LEFT, 990.0, "OK: REPLACE \u{b7} BACK: CANCEL", INK3);
                 return;
             }
@@ -34,30 +34,30 @@ impl Addons {
                 } else {
                     &["Scan the code with your phone\u{2019}s camera.", "Paste the add-on\u{2019}s address on the page that opens. It ends in /manifest.json.", "It appears here a few seconds after you send it."]
                 };
-                let mut y = 250.0;
+                let mut y = 176.0;
                 for (i, step) in steps.iter().enumerate() {
                     theme::draw_facts(r, t, s, LEFT, y, &format!("{:02}", i + 1), theme::accent());
                     y = theme::para(r, t, s, LEFT + 56.0, y, 900.0, step, INK2, 3) + 18.0;
                 }
                 theme::draw_facts(r, t, s, LEFT, y + 30.0, &format!("WAITING FOR YOUR PHONE \u{b7} {} S LEFT \u{b7} BACK: CANCEL", (until - sv.now).max(0.0) as i64), INK3);
                 if let Some(qr) = qr {
-                    crate::signin::draw_qr(r, s, qr, 1300.0, 220.0, 460.0);
+                    crate::signin::draw_qr(r, s, qr, 1300.0, 146.0, 460.0);
                 }
                 return;
             }
             Mode::Type { keys, play } => {
                 theme::header(r, t, s, "Add-ons", if *play { "Play an address" } else { "Type an add-on\u{2019}s address" });
-                t.draw(r, REGULAR, px(SMALL, s), LEFT * s, 200.0 * s, if *play { "A video\u{2019}s web address, starting with https://" } else { "The address ends in /manifest.json; https:// is added for you." }, INK3);
-                r.rrect(LEFT * s, 236.0 * s, (RIGHT - LEFT) * s, 76.0 * s, theme::R * s, theme::LIFT);
-                r.rrect(LEFT * s, 310.0 * s, (RIGHT - LEFT) * s, 2.0 * s, 1.0 * s, theme::accent());
+                t.draw(r, REGULAR, px(SMALL, s), LEFT * s, 126.0 * s, if *play { "A video\u{2019}s web address, starting with https://" } else { "The address ends in /manifest.json; https:// is added for you." }, INK3);
+                r.rrect(LEFT * s, 162.0 * s, (RIGHT - LEFT) * s, 76.0 * s, theme::R * s, theme::LIFT);
+                r.rrect(LEFT * s, 236.0 * s, (RIGHT - LEFT) * s, 2.0 * s, 1.0 * s, theme::accent());
                 let shown = if keys.text.is_empty() { "https://".to_string() } else { keys.text.clone() };
                 // A long address keeps its end in view.
                 let mut tail = shown.clone();
                 while t.width(MONO, px(BODY, s), &tail) > (RIGHT - LEFT - 60.0) * s && tail.len() > 1 {
                     tail.remove(0);
                 }
-                t.draw(r, MONO, px(BODY, s), (LEFT + 26.0) * s, 284.0 * s, &tail, if keys.text.is_empty() { INK3 } else { INK });
-                keys.draw(r, t, s, 530.0, 380.0);
+                t.draw(r, MONO, px(BODY, s), (LEFT + 26.0) * s, 210.0 * s, &tail, if keys.text.is_empty() { INK3 } else { INK });
+                keys.draw(r, t, s, 530.0, 306.0);
                 return;
             }
             Mode::List => {}

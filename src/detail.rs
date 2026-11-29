@@ -275,7 +275,7 @@ impl Screen for Detail {
             (Zone::Buttons(_) | Zone::Stars(0) | Zone::Cast(0) | Zone::Episodes, Button::Left) => return Nav::Rail,
             (Zone::Seasons, Button::Left) if self.season == 0 => return Nav::Rail,
             (Zone::Buttons(_), Button::Up) => self.zone = Zone::Back,
-            (Zone::Buttons(_), Button::Down) => self.zone = Zone::Stars(0),
+            (Zone::Buttons(_), Button::Down) if self.meta.is_some() => self.zone = Zone::Stars(0),
             (Zone::Stars(i), Button::Right) if i < 4 => self.zone = Zone::Stars(i + 1),
             (Zone::Stars(i), Button::Left) if i > 0 => self.zone = Zone::Stars(i - 1),
             (Zone::Stars(_), Button::Up) => self.zone = Zone::Buttons(0),

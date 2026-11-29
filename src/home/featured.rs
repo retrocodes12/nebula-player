@@ -17,8 +17,10 @@ pub(super) struct Featured {
     pub on: bool,
     pub every: f32,
     pub all_rows: bool,
-    /// The focus is on its buttons: 0 = Details, 1 = My List.
+    /// The focus is on its buttons: 0 = Details (or Resume), 1 = My List.
     pub button: Option<usize>,
+    /// The buttons are the lit card's (the og's spotlight: Up from the first row keeps the hero on that card).
+    pub spot: Option<Item>,
     /// The shown title is in My List.
     pub listed: bool,
     pub logo: u32,
@@ -67,14 +69,14 @@ impl Home {
             _ => 10.0,
         };
         self.feat.all_rows = crate::prefs::text(&sv.prefs, "heroSource") == "all";
-        let shown = if self.feat.button.is_some() { self.feat.current().cloned() } else { self.focus_id.and_then(|(o, c)| self.rows.iter().find(|r| r.order == o).and_then(|r| r.cards.get(c)).map(|c| c.item.clone())) };
+        let shown = if let Some(spot) = &self.feat.spot { Some(spot.clone()) } else if self.feat.button.is_some() { self.feat.current().cloned() } else { self.focus_id.and_then(|(o, c)| self.rows.iter().find(|r| r.order == o).and_then(|r| r.cards.get(c)).map(|c| c.item.clone())) };
         self.feat.listed = shown.is_some_and(|it| sv.library.lock().is_ok_and(|d| crate::mylist::contains(&d, &it.kind, &it.id)));
     }
 
     /// Moves the carousel on when its time is up (only while the focus is on it).
     pub(super) fn featured_tick(&mut self) {
         let f = &mut self.feat;
-        if f.button.is_some() && f.every > 0.0 && f.items.len() > 1 && self.now - f.at >= f.every {
+        if f.button.is_some() && f.spot.is_none() && f.every > 0.0 && f.items.len() > 1 && self.now - f.at >= f.every {
             (f.ix, f.at) = ((f.ix + 1) % f.items.len(), self.now);
             self.hero.shown = None;
         }
@@ -91,13 +93,16 @@ impl Home {
             Button::Right if at == 0 => self.feat.button = Some(1),
             // Down goes to the rows; the hero follows the card again.
             Button::Down if !self.rows.is_empty() => {
-                self.feat.button = None;
+                (self.feat.button, self.feat.spot) = (None, None);
                 self.focus_row = 0;
                 self.hero.shown = None;
                 self.refocus();
             }
             Button::Ok => {
-                let Some(item) = self.feat.current().cloned() else { return Nav::Stay };
+                let Some(item) = self.feat.spot.clone().or_else(|| self.feat.current().cloned()) else { return Nav::Stay };
+                if at == 0 && !item.note.is_empty() {
+                    return Nav::Push(Box::new(crate::streams::Streams::resume(&item, sv)));
+                }
                 if at == 0 {
                     return Nav::Push(Box::new(Detail::new(item, sv)));
                 }
@@ -108,8 +113,16 @@ impl Home {
         Nav::Stay
     }
 
-    /// Up from the first row: onto the carousel, at the title it was showing.
+    /// Up from the first row: onto the hero's buttons, for the lit card (the hero stays on it, the og's way); with no
+    /// card lit, onto the carousel at the title it was showing.
     pub(super) fn featured_enter(&mut self) -> bool {
+        let lit = self.focus_id.and_then(|(o, c)| self.rows.iter().find(|r| r.order == o).and_then(|r| r.cards.get(c)).map(|c| c.item.clone()));
+        if let Some(item) = lit {
+            (self.feat.button, self.feat.spot) = (Some(0), Some(item));
+            self.target_y = 0.0;
+            self.busy = true;
+            return true;
+        }
         if !self.feat.on || self.feat.items.is_empty() {
             return false;
         }

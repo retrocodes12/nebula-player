@@ -145,6 +145,16 @@ impl Search {
         Nav::Push(Box::new(crate::catalog::Catalog::new(&format!("{name} \u{b7} {}", kind_label(&kind)), more, sv)))
     }
 
+    /// The search is kept among the recent ones (when it found something: a title opened from it, or Done).
+    fn remember(&mut self) {
+        let q = self.query.trim().to_string();
+        if q.chars().count() >= 2 && !self.grid.is_empty() {
+            self.recent = noted(&self.recent, &q);
+            save_recent(&self.recent);
+            self.place_disc();
+        }
+    }
+
     fn keyboard_key(&mut self, b: Button, sv: &Services) {
         let len = |ky: usize| if ky < 3 { ROWS[ky].len() } else { WIDE.len() };
         match b {
@@ -160,7 +170,10 @@ impl Search {
                 self.ky += 1;
                 self.kx = if self.ky == 3 { (self.kx * 4 / 13).min(3) } else { self.kx.min(len(self.ky) - 1) };
             }
-            Button::Ok if self.ky == 3 && self.kx == 3 => self.keyboard = false,
+            Button::Ok if self.ky == 3 && self.kx == 3 => {
+                self.keyboard = false;
+                self.remember();
+            }
             Button::Ok => {
                 self.query = typed(&self.query, self.kx, self.ky);
                 self.due = Some(sv.now + REST);
@@ -196,7 +209,10 @@ impl Screen for Search {
         let addons = sv.addons.len();
         match (self.spot, b) {
             (Spot::Results, _) => match self.grid.key(b) {
-                Move::Open(item) => return Nav::Push(Box::new(Detail::new(item, sv))),
+                Move::Open(item) => {
+                    self.remember();
+                    return Nav::Push(Box::new(Detail::new(item, sv)));
+                }
                 Move::Left => return Nav::Rail,
                 Move::Up => {
                     self.spot = Spot::Field;
@@ -270,11 +286,6 @@ impl Screen for Search {
         if let Some(found) = self.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.rx = None;
             self.status = if found.is_empty() { format!("Nothing found for \"{}\".", self.asked) } else { String::new() };
-            if !found.is_empty() {
-                self.recent = noted(&self.recent, self.query.trim());
-                save_recent(&self.recent);
-                self.place_disc();
-            }
             self.grid.set(r, &sv.loader, found);
             changed = true;
         }

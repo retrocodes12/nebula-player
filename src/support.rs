@@ -145,7 +145,7 @@ impl Screen for Support {
     fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
         let s = sv.s;
         crate::theme::header(r, t, s, "Settings \u{b7} About", "Support");
-        let mut y = 236.0;
+        let mut y = 162.0;
         let para = |r: &mut Renderer, t: &mut Text, y: &mut f32, text: &str, size: f32, ink| {
             for line in t.wrap(REGULAR, px(size.max(crate::theme::SMALL), s), text, 1000.0 * s, 6) {
                 t.draw(r, REGULAR, px(size.max(crate::theme::SMALL), s), CONTENT_X * s, *y * s, &line, ink);
@@ -181,12 +181,12 @@ impl Screen for Support {
         // The page on a phone, when the service names one.
         if self.page["url"].as_str().is_some_and(|u| u.starts_with("https://")) && self.supporter().is_none() {
             if let Some(qr) = &self.qr {
-                draw_qr(r, s, qr, 1360.0, 190.0, 380.0);
+                draw_qr(r, s, qr, 1360.0, 116.0, 380.0);
             }
-            t.draw(r, MONO, px(crate::theme::SMALL, s), 1360.0 * s, 620.0 * s, SHORT, WHITE);
+            t.draw(r, MONO, px(crate::theme::SMALL, s), 1360.0 * s, 546.0 * s, SHORT, WHITE);
             let tail = if self.signed_in { " The code lands on this profile by itself." } else { "" };
             for (i, line) in t.wrap(REGULAR, px(crate::theme::SMALL, s), &format!("Open it on your phone. It takes a minute.{tail}"), 400.0 * s, 3).iter().enumerate() {
-                t.draw(r, REGULAR, px(crate::theme::SMALL, s), 1360.0 * s, (660.0 + i as f32 * 30.0) * s, line, INK_DIM);
+                t.draw(r, REGULAR, px(crate::theme::SMALL, s), 1360.0 * s, (586.0 + i as f32 * 30.0) * s, line, INK_DIM);
             }
         }
         // The wall: founders first.
@@ -207,8 +207,8 @@ impl Screen for Support {
             crate::point::cover_all(1920.0 * s, 1080.0 * s);
             crate::theme::header(r, t, s, "Support", "Your supporter code");
             let shown = if keys.text.is_empty() { "NEB-XXXX-XXXX".to_string() } else { keys.text.to_uppercase() };
-            t.draw(r, MONO, px(crate::theme::HEAD, s), CONTENT_X * s, 260.0 * s, &shown, if keys.text.is_empty() { INK_FAINT } else { WHITE });
-            keys.draw(r, t, s, 530.0, 380.0);
+            t.draw(r, MONO, px(crate::theme::HEAD, s), CONTENT_X * s, 186.0 * s, &shown, if keys.text.is_empty() { INK_FAINT } else { WHITE });
+            keys.draw(r, t, s, 530.0, 306.0);
         }
         if sv.now < self.note.1 {
             crate::theme::toast(r, t, s, &self.note.0);
