@@ -11,7 +11,6 @@ use std::sync::Arc;
 pub const CONTENT_X: f32 = 136.0;
 pub const INK_DIM: Color = [255, 255, 255, 184];
 pub const INK_FAINT: Color = [255, 255, 255, 115];
-pub const PLATE: Color = [22, 22, 26, 255];
 
 /// What a screen may use: the network, the picture workers, the add-ons, the clock.
 pub struct Services {
@@ -141,6 +140,17 @@ pub fn wall_clock(ahead: i64) -> String {
         (tm.hour, tm.min)
     };
     twelve_hour(hour, min)
+}
+
+/// Today's name here ("Sunday").
+pub fn weekday() -> &'static str {
+    let tm = unsafe {
+        let now = time(std::ptr::null_mut());
+        let mut tm: Tm = std::mem::zeroed();
+        localtime_r(&now, &mut tm);
+        tm
+    };
+    ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][tm.wday.clamp(0, 6) as usize]
 }
 
 /// Today's date here, as add-ons write dates: "2026-11-29".

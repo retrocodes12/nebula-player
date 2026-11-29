@@ -80,10 +80,6 @@ pub fn parse_hex(hex: &str) -> Option<Color> {
 }
 
 
-/// The facts line: parts, upper case, a middle dot between ("2014 · 2H 49M · IMDB 8.7"). Empty parts drop out.
-pub fn facts(parts: &[&str]) -> String {
-    parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).map(|p| p.to_uppercase()).collect::<Vec<_>>().join(" \u{b7} ")
-}
 
 pub fn draw_facts(r: &mut Renderer, t: &mut Text, s: f32, x: f32, y: f32, line: &str, c: Color) -> f32 {
     t.draw(r, MONO, px(FACTS, s), x * s, y * s, line, c) / s
@@ -95,14 +91,7 @@ pub fn header(r: &mut Renderer, t: &mut Text, s: f32, _eyebrow: &str, title: &st
     t.draw(r, BOLD, px(TITLE, s), LEFT * s, TITLE_Y * s, title, INK);
 }
 
-/// The og's page subtitle under the title (`.sub`: 19 px, `--label2`), its baseline at `y`.
-pub fn subtitle(r: &mut Renderer, t: &mut Text, s: f32, y: f32, words: &str) {
-    t.draw(r, REGULAR, px(19.0, s), LEFT * s, y * s, words, INK2);
-}
 
-pub fn hairline(r: &mut Renderer, s: f32, x: f32, y: f32, w: f32) {
-    r.fill(x * s, y * s, w * s, (1.0 * s).max(1.0), HAIR);
-}
 
 /// How wide a button with `label` is (`html.tv .btn`: 18 px 600, 30 px each side).
 pub fn button_w(t: &mut Text, s: f32, label: &str) -> f32 {
@@ -141,12 +130,6 @@ pub fn button(r: &mut Renderer, t: &mut Text, s: f32, x: f32, y: f32, label: &st
     w
 }
 
-/// A button for something in force ("In My List"): an outlined pill with a check before the words.
-#[allow(clippy::too_many_arguments)]
-pub fn button_marked(r: &mut Renderer, t: &mut Text, s: f32, x: f32, y: f32, label: &str, focused: bool, spot: Option<u64>) -> f32 {
-    let marked = format!("\u{2713} {label}");
-    button(r, t, s, x, y, &marked, false, focused, spot)
-}
 
 /// How wide a chip with `label` is (`html.tv .chip`: 18 px 500, 22 px each side).
 pub fn chip_w(t: &mut Text, s: f32, label: &str) -> f32 {
@@ -209,11 +192,6 @@ pub fn chosen_dot_on(r: &mut Renderer, s: f32, cx: f32, cy: f32, slab: bool) {
     r.rrect((cx - 6.0) * s, (cy - 6.0) * s, 12.0 * s, 12.0 * s, 6.0 * s, if slab { BLACK } else { accent() });
 }
 
-/// The og's focus ring around a picture: 3 px of white at its edge (`0 0 0 3px #fff`).
-pub fn picture_ring(r: &mut Renderer, s: f32, x: f32, y: f32, w: f32, h: f32) {
-    let o = 3.0;
-    r.ring((x - o) * s, (y - o) * s, (w + 2.0 * o) * s, (h + 2.0 * o) * s, (R + o) * s, 3.0 * s, WHITE);
-}
 
 /// A short note at the foot of a page (what a press did, what went wrong).
 pub fn toast(r: &mut Renderer, t: &mut Text, s: f32, text: &str) {
@@ -239,7 +217,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_accent_and_the_facts_line() {
+    fn the_accent() {
         assert_eq!(parse_hex("#E50914"), Some([229, 9, 20, 255]));
         assert_eq!(parse_hex("#f2f2f7"), Some([242, 242, 247, 255]));
         assert_eq!(parse_hex("red"), None);
@@ -248,6 +226,5 @@ mod tests {
         assert_eq!(accent(), [242, 242, 247, 255]);
         set_accent("nonsense");
         assert_eq!(accent(), NEBULA_RED);
-        assert_eq!(facts(&["2014", "", "2h 49m", "IMDb 8.7"]), "2014 \u{b7} 2H 49M \u{b7} IMDB 8.7");
     }
 }

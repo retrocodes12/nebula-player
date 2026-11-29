@@ -7,7 +7,7 @@
 use crate::account;
 use crate::addons::Addons;
 use crate::prefs;
-use crate::render::{Renderer, BLACK, WHITE};
+use crate::render::{Renderer, WHITE};
 use crate::signin::SignIn;
 use crate::subs::{self, Style};
 use crate::text::{Text, MEDIUM, MONO_WIDE, REGULAR, SEMIBOLD};

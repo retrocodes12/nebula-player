@@ -269,10 +269,6 @@ impl Discover {
         self.grid.rest();
     }
 
-    /// The section's list of values is open (it takes every press).
-    pub fn choosing(&self) -> bool {
-        self.list.is_some()
-    }
 }
 
 impl Discover {

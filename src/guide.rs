@@ -5,16 +5,20 @@
 use crate::addon::{self, Item};
 use crate::detail::Detail;
 use crate::render::{Renderer, BLACK, WHITE};
-use crate::text::{Text, MEDIUM, MONO, REGULAR};
+use crate::text::{Text, MONO, REGULAR, SEMIBOLD};
 use crate::theme;
 use crate::ui::{px, Button, Nav, Screen, Services, CONTENT_X};
 use serde_json::Value;
 use std::sync::mpsc::{channel, Receiver};
 
-const LABEL: f32 = 260.0;
-const HOUR: f32 = 420.0;
+/// The og's guide on a TV: the group names' column, an hour's width, a lane, where the lanes start (under the
+/// 48 px ruler at 136).
+const LABEL: f32 = 220.0;
+const HOUR: f32 = 300.0;
 const LANE: f32 = 92.0;
-const TOP: f32 = 250.0;
+const TOP: f32 = 184.0;
+const RULER: f32 = 136.0;
+const RED: crate::render::Color = [229, 9, 20, 255];
 
 /// When something starts (ms since 1970): `released` with a time, or "2026-11-25 19:30" in `releaseInfo` or `time`.
 pub fn start(m: &Value) -> Option<f64> {
@@ -219,10 +223,11 @@ impl Screen for Guide {
     }
 
     fn update(&mut self, dt: f32, _sv: &Services) -> bool {
-        // Keep the lit block in view: its start an hour in from the labels, its lane under the ruler.
+        // Keep the lit block in view, its lane under the ruler.
         let Some(s) = self.lanes.get(self.at.0).and_then(|l| l.1.get(self.at.1)).filter(|_| !self.held) else { return false };
         let x0 = self.x(s.start) - LABEL;
-        let tx = if x0 < self.scroll.0 || x0 > self.scroll.0 + 1300.0 { (x0 - HOUR).max(0.0) } else { self.scroll.0 };
+        // The og's window starts half an hour before now and stays put while the lit block shows.
+        let tx = if x0 < self.scroll.0 { (x0 - HOUR / 2.0).max(0.0) } else if x0 > self.scroll.0 + 1920.0 - CONTENT_X - LABEL - HOUR { x0 - HOUR } else { self.scroll.0 };
         let ty = (self.at.0 as f32 * LANE - 600.0).max(0.0).max(0.0);
         let ty = if self.at.0 as f32 * LANE < self.scroll.1 { self.at.0 as f32 * LANE } else { ty.max(self.scroll.1.min(self.at.0 as f32 * LANE)) };
         crate::ui::spring(&mut self.scroll.0, &mut self.glide.0, tx, crate::ui::GLIDE, dt) | crate::ui::spring(&mut self.scroll.1, &mut self.glide.1, ty, crate::ui::GLIDE, dt)
@@ -238,22 +243,17 @@ impl Screen for Guide {
     fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
         let s = sv.s;
         let now = now_ms();
-        theme::header(r, t, s, "Live and upcoming", "Guide");
+        theme::header(r, t, s, "", "Guide");
+        // `.g-sub`: the day and the time.
+        let sub = format!("{} \u{b7} {}", crate::ui::weekday(), crate::ui::wall_clock(0)).to_uppercase();
+        t.draw(r, MONO, px(15.0, s), CONTENT_X * s, (101.0 + 15.1) * s, &sub, theme::INK2);
         if !self.status.is_empty() {
-            t.draw(r, REGULAR, px(theme::BODY, s), CONTENT_X * s, 220.0 * s, &self.status, theme::INK2);
+            t.draw(r, REGULAR, px(20.0, s), CONTENT_X * s, (TOP + 60.0) * s, &self.status, theme::INK2);
             return;
         }
         let ox = CONTENT_X - self.scroll.0;
-        r.clip(Some([(CONTENT_X + LABEL) * s, (TOP - 40.0) * s, (1880.0 - CONTENT_X - LABEL) * s, (1080.0 - TOP + 40.0) * s]));
-        // The ruler: every half hour, "Now" where it is.
-        let mut tm = self.from;
-        while self.x(tm) - self.scroll.0 < 1920.0 {
-            let x = ox + self.x(tm) - CONTENT_X;
-            let clock = crate::ui::clock_at(tm);
-            t.draw(r, MONO, px(theme::FACTS, s), (x + 8.0) * s, (TOP - 14.0) * s, &clock.to_uppercase(), theme::INK3);
-            r.fill(x * s, (TOP - 32.0) * s, 1.0_f32.max(s), 1080.0 * s, theme::HAIR);
-            tm += 30.0 * 60_000.0;
-        }
+        let lanes_x = CONTENT_X + LABEL;
+        r.clip(Some([lanes_x * s, TOP * s, (1920.0 - lanes_x) * s, (1080.0 - TOP) * s]));
         for (li, (_, lane)) in self.lanes.iter().enumerate() {
             let y = TOP + li as f32 * LANE - self.scroll.1;
             if !(TOP - LANE..1080.0).contains(&y) {
@@ -261,38 +261,64 @@ impl Screen for Guide {
             }
             for (bi, slot) in lane.iter().enumerate() {
                 let (x0, x1) = (ox + self.x(slot.start) - CONTENT_X, ox + self.x(slot.end) - CONTENT_X);
-                if x1 < CONTENT_X + LABEL || x0 > 1920.0 {
+                if x1 < lanes_x || x0 > 1920.0 {
                     continue;
                 }
                 let lit = self.at == (li, bi);
-                let on = slot.start <= now && slot.end > now;
                 let w = (x1 - x0 - 6.0).max(40.0);
-                r.rrect(x0 * s, (y + 6.0) * s, w * s, (LANE - 12.0) * s, theme::R * s, if lit { WHITE } else if on { [255, 255, 255, 30] } else { theme::LIFT });
-                if on && !lit {
-                    // On now: an accent edge.
-                    r.rrect(x0 * s, (y + 6.0) * s, 4.0 * s, (LANE - 12.0) * s, 2.0 * s, theme::accent());
+                // `.gblock`: grey, 12 px corners; on now, a red edge inside its left; lit, lighter in a white ring.
+                r.rrect(x0 * s, (y + 6.0) * s, w * s, 80.0 * s, 12.0 * s, if lit { theme::L3 } else { theme::L2 });
+                if slot.live {
+                    r.clip(Some([x0.max(lanes_x) * s, (y + 6.0).max(TOP) * s, 3.0 * s, 80.0 * s]));
+                    r.rrect(x0 * s, (y + 6.0) * s, 24.0 * s, 80.0 * s, 12.0 * s, RED);
+                    r.clip(Some([lanes_x * s, TOP * s, (1920.0 - lanes_x) * s, (1080.0 - TOP) * s]));
                 }
-                let (left, right, top) = (x0.max(CONTENT_X + LABEL), (x0 + w).min(1880.0), (y + 6.0).max(TOP - 40.0));
-                crate::point::spot(left * s, top * s, (right - left) * s, (y + LANE - 6.0 - top) * s, crate::point::id(1, crate::point::pair(li, bi)));
-                let ink = if lit { BLACK } else { WHITE };
-                let name = t.ellipsis(MEDIUM, px(theme::SMALL, s), &slot.item.name, (w - 28.0).max(10.0) * s, false);
-                t.draw(r, MEDIUM, px(theme::SMALL, s), (x0.max(CONTENT_X + LABEL) + 16.0) * s, (y + 40.0) * s, &name, ink);
-                let when = if slot.live { "LIVE".to_string() } else { format!("{} to {}", crate::ui::clock_at(slot.start), crate::ui::clock_at(slot.end)) };
-                t.draw(r, MONO, px(theme::FACTS, s), (x0.max(CONTENT_X + LABEL) + 16.0) * s, (y + 68.0) * s, &when.to_uppercase(), if lit { [0, 0, 0, 170] } else if slot.live { theme::accent() } else { theme::INK3 });
+                if lit {
+                    r.ring((x0 - 3.0) * s, (y + 3.0) * s, (w + 6.0) * s, 86.0 * s, 15.0 * s, 3.0 * s, WHITE);
+                }
+                let (left, right, top) = (x0.max(lanes_x), (x0 + w).min(1880.0), (y + 6.0).max(TOP));
+                crate::point::spot(left * s, top * s, (right - left) * s, (y + 86.0 - top) * s, crate::point::id(1, crate::point::pair(li, bi)));
+                let tx = x0.max(lanes_x) + 14.0;
+                let name = t.ellipsis(SEMIBOLD, px(17.0, s), &slot.item.name, (w - 28.0).max(10.0) * s, false);
+                // Name and time stand in the block's middle (`.gb-in`: 20 + 4 + 17).
+                let cy = y + 6.0 + 40.0 - 20.5;
+                t.draw(r, SEMIBOLD, px(17.0, s), tx * s, (cy + 16.6) * s, &name, WHITE);
+                if slot.live {
+                    r.rrect(tx * s, (cy + 28.0) * s, 8.0 * s, 8.0 * s, 4.0 * s, RED);
+                    t.draw(r, MONO, px(13.0, s), (tx + 15.0) * s, (cy + 24.0 + 13.1) * s, "Live", theme::INK2);
+                } else {
+                    let when = format!("{} \u{2013} {}", crate::ui::clock_at(slot.start), crate::ui::clock_at(slot.end));
+                    t.draw(r, MONO, px(13.0, s), tx * s, (cy + 24.0 + 13.1) * s, &when, theme::INK2);
+                }
             }
         }
-        // Now.
+        // Now: a red line through the lanes.
         let nx = ox + self.x(now) - CONTENT_X;
-        r.fill(nx * s, (TOP - 32.0) * s, 2.0 * s, 1080.0 * s, theme::accent());
+        r.fill((nx - 1.0) * s, TOP * s, 2.0 * s, 1080.0 * s, RED);
         r.clip(None);
-        // The groups' names on the left.
-        r.fill(0.0, TOP * s, (CONTENT_X + LABEL) * s, 1080.0 * s, BLACK);
-        crate::point::cover(0.0, TOP * s, (CONTENT_X + LABEL) * s, 1080.0 * s);
+        // The ruler (`.g-ruler`): every half hour, a hairline and its time; "Now" in a red pill.
+        r.fill(lanes_x * s, RULER * s, (1920.0 - lanes_x) * s, 48.0 * s, BLACK);
+        r.clip(Some([lanes_x * s, RULER * s, (1920.0 - lanes_x) * s, 48.0 * s]));
+        let mut tm = self.from;
+        while self.x(tm) - self.scroll.0 < 1920.0 {
+            let x = ox + self.x(tm) - CONTENT_X;
+            r.fill(x * s, RULER * s, (1.0 * s).max(1.0), 48.0 * s, theme::HAIR);
+            t.draw(r, MONO, px(14.0, s), (x + 8.0) * s, (RULER + 15.0 + 14.1) * s, &crate::ui::clock_at(tm), theme::INK2);
+            tm += 30.0 * 60_000.0;
+        }
+        let tw = t.width(SEMIBOLD, px(13.0, s), "Now") / s + 18.0;
+        r.rrect((nx - tw / 2.0) * s, (RULER + 10.0) * s, tw * s, 26.0 * s, 13.0 * s, RED);
+        t.draw(r, MONO, px(13.0, s), (nx - tw / 2.0 + 9.0) * s, (RULER + 10.0 + 17.5) * s, "Now", WHITE);
+        r.clip(None);
+        r.fill(CONTENT_X * s, (TOP - 1.0) * s, (1920.0 - CONTENT_X) * s, (1.0 * s).max(1.0), theme::HAIR);
+        // The groups' names on the left (`.g-label`: 20 px, 650).
+        r.fill(0.0, TOP * s, lanes_x * s, 1080.0 * s, BLACK);
+        crate::point::cover(0.0, TOP * s, lanes_x * s, 1080.0 * s);
         for (li, (name, _)) in self.lanes.iter().enumerate() {
             let y = TOP + li as f32 * LANE - self.scroll.1;
             if !name.is_empty() && (TOP - 10.0..1080.0).contains(&y) {
-                let n = t.ellipsis(MEDIUM, px(theme::SMALL, s), name, (LABEL - 24.0) * s, false);
-                t.draw(r, MEDIUM, px(theme::SMALL, s), CONTENT_X * s, (y + 52.0) * s, &n, if self.at.0 == li { WHITE } else { theme::INK3 });
+                let n = t.ellipsis(SEMIBOLD, px(20.0, s), name, (LABEL - 16.0) * s, false);
+                t.draw(r, SEMIBOLD, px(20.0, s), CONTENT_X * s, (y + 46.0 + 7.5) * s, &n, WHITE);
             }
         }
     }
