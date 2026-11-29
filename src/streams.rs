@@ -105,6 +105,8 @@ pub struct Streams {
     order: Vec<usize>,
     /// A row that opens a web page, shown as a code to scan.
     link: Option<link::Link>,
+    /// How far the add-on chips are slid left to keep the lit one on screen.
+    chips_shift: f32,
     /// The show of an episode opened from Continue Watching, while it is looked up.
     show_rx: Option<Receiver<Option<addon::Meta>>>,
 }
@@ -124,7 +126,7 @@ impl Streams {
         let asked = sv.addons.iter().filter(|a| a.offers("stream", &watch.kind, &watch.id)).map(|a| (a.name.clone(), None)).collect();
         let mut pics = Pics::new(&sv.loader);
         pics.want(BACKDROP, &watch.back, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
-        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, notice: (String::new(), 0.0), pics, opened: None, picked: false, asked, chosen: None, shelf: false, played: false, failed: Vec::new(), retry: false, order: Vec::new(), link: None, show_rx: None }
+        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, notice: (String::new(), 0.0), pics, opened: None, picked: false, asked, chosen: None, shelf: false, played: false, failed: Vec::new(), retry: false, order: Vec::new(), link: None, chips_shift: 0.0, show_rx: None }
     }
 
     /// The rows the chosen chip lets through, with their place in the whole list. A row that can neither play

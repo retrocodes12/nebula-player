@@ -26,6 +26,8 @@ const REST: f32 = 0.7;
 const FIELD_Y: f32 = 107.0;
 const BELOW_Y: f32 = 228.0;
 const MOST_RECENT: usize = 8;
+/// A line of wrapped chips (47 tall, 8 between lines).
+const CHIP_LINE: f32 = 55.0;
 
 /// Pointer spots.
 const KEYS: u64 = 2;
@@ -54,6 +56,8 @@ pub struct Search {
     grid: Grid,
     disc: Discover,
     recent: Vec<String>,
+    /// The add-on chips wrap onto this many lines (`.chips` wraps): Discover stands under the last.
+    chip_lines: usize,
     rx: Option<Receiver<Vec<Item>>>,
     due: Option<f32>,
     asked: String,
@@ -90,6 +94,20 @@ fn save_recent(list: &[String]) {
     let _ = std::fs::write(recent_file(), serde_json::to_string(list).unwrap_or_default());
 }
 
+/// Where chips with these words go when they wrap within the page's 1728 px: (line, left edge) each.
+fn chip_rows<'a>(t: &mut Text, s: f32, words: impl Iterator<Item = &'a str>) -> Vec<(usize, f32)> {
+    let (mut row, mut x, mut out) = (0, LEFT, Vec::new());
+    for w in words {
+        let cw = theme::chip_w(t, s, w);
+        if x > LEFT && x + cw > LEFT + 1728.0 {
+            (row, x) = (row + 1, LEFT);
+        }
+        out.push((row, x));
+        x += cw + 16.0;
+    }
+    out
+}
+
 /// `q` put first among the recent searches (once, case aside).
 pub fn noted(list: &[String], q: &str) -> Vec<String> {
     let mut out = vec![q.to_string()];
@@ -101,7 +119,7 @@ pub fn noted(list: &[String], q: &str) -> Vec<String> {
 impl Search {
     pub fn new(sv: &Services) -> Search {
         let grid = Grid::new(&sv.loader, 6, CONTENT_X, BELOW_Y).on_page(1728.0, 1060.0);
-        let mut me = Search { query: String::new(), keyboard: false, kx: 0, ky: 0, spot: Spot::Field, grid, disc: Discover::new(sv), recent: load_recent(), rx: None, due: None, asked: String::new(), status: String::new() };
+        let mut me = Search { query: String::new(), keyboard: false, kx: 0, ky: 0, spot: Spot::Field, grid, disc: Discover::new(sv), recent: load_recent(), chip_lines: 1, rx: None, due: None, asked: String::new(), status: String::new() };
         me.place_disc();
         me
     }
@@ -112,7 +130,7 @@ impl Search {
     }
 
     fn place_disc(&mut self) {
-        self.disc.top = self.addons_y() + 186.0;
+        self.disc.top = self.addons_y() + 186.0 + (self.chip_lines.max(1) - 1) as f32 * CHIP_LINE;
     }
 
     fn idle(&self) -> bool {
@@ -294,6 +312,12 @@ impl Screen for Search {
 
     fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
         let s = sv.s;
+        // How many lines the add-on chips take, before Discover is placed under them.
+        let lines = chip_rows(t, s, sv.addons.iter().map(|a| a.name.as_str())).last().map_or(1, |(row, _)| row + 1);
+        if lines != self.chip_lines {
+            self.chip_lines = lines;
+            self.place_disc();
+        }
         let oy = -self.page_scroll();
         if self.idle() {
             self.disc.draw(r, t, sv, oy, self.spot == Spot::Disc && !self.keyboard);
@@ -394,10 +418,9 @@ impl Search {
             t.draw(r, REGULAR, px(19.0, s), LEFT * s, (ly + 5.5 + 19.1) * s, &line, INK2);
             ly += 29.5;
         }
-        let mut x = LEFT;
-        for (i, a) in sv.addons.iter().enumerate() {
-            let w = theme::chip(r, t, s, x, y + 101.0, &a.name, false, lit(Spot::Addon(i)), Some(crate::point::id(ADDON, i as u64)));
-            x += w + 16.0;
+        let places = chip_rows(t, s, sv.addons.iter().map(|a| a.name.as_str()));
+        for (i, (a, (row, x))) in sv.addons.iter().zip(places).enumerate() {
+            theme::chip(r, t, s, x, y + 101.0 + row as f32 * CHIP_LINE, &a.name, false, lit(Spot::Addon(i)), Some(crate::point::id(ADDON, i as u64)));
         }
     }
 

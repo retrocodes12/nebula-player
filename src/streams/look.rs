@@ -150,25 +150,44 @@ impl Streams {
             Focus::Chip(c) => Some(c),
             _ => None,
         };
+        // The row slides (`#streamFilters` scrolls) to keep the lit chip inside the page.
+        let mut names = vec!["All".to_string()];
+        names.extend(self.addons.iter().cloned());
+        let widths: Vec<f32> = names.iter().map(|n| theme::chip_w(t, s, n)).collect();
+        if let Some(c) = focused.filter(|c| *c > 0) {
+            let start = 47.0 + 7.0 + widths[..c - 1].iter().map(|w| w + 7.0).sum::<f32>();
+            let end = start + widths[c - 1];
+            self.chips_shift = self.chips_shift.min(start).max(end - (LIST_W + 128.0)).max(0.0);
+        } else if focused == Some(0) {
+            self.chips_shift = 0.0;
+        }
+        r.clip(Some([(theme::LEFT - 8.0) * s, (y - 8.0) * s, (1920.0 - theme::LEFT) * s, (theme::CHIP_H + 16.0) * s]));
         // Ask again: a round chip with the og's arrow.
-        let (cx, cw) = (theme::LEFT, 47.0);
+        let (cx, cw) = (theme::LEFT - self.chips_shift, 47.0);
         r.ring(cx * s, y * s, cw * s, cw * s, cw / 2.0 * s, (1.0 * s).max(1.0), theme::HAIR);
         if focused == Some(0) {
             r.ring((cx - 3.0) * s, (y - 3.0) * s, (cw + 6.0) * s, (cw + 6.0) * s, (cw / 2.0 + 3.0) * s, 3.0 * s, WHITE);
         }
         crate::vicon::draw(r, &crate::vicon::REFRESH, (cx + cw / 2.0) * s, (y + cw / 2.0) * s, 22.0 * s, if focused == Some(0) { INK } else { INK2 });
-        crate::point::spot(cx * s, y * s, cw * s, cw * s, crate::point::id(CHIP, 0));
+        // Pointer spots only for the part of a chip inside the strip (one slid off to the left is not there).
+        let spot = |x: f32, w: f32, n: u64| {
+            let (l, rt) = (x.max(theme::LEFT - 8.0), (x + w).min(1920.0));
+            if rt - l > 8.0 {
+                crate::point::spot(l * s, y * s, (rt - l) * s, theme::CHIP_H * s, crate::point::id(CHIP, n));
+            }
+        };
+        spot(cx, cw, 0);
         let mut x = cx + cw + 7.0;
-        let mut names = vec!["All".to_string()];
-        names.extend(self.addons.iter().cloned());
         for (i, n) in names.iter().enumerate() {
             let on = chosen == i + 1;
-            let w = theme::chip(r, t, s, x, y, n, on, false, Some(crate::point::id(CHIP, i as u64 + 1)));
+            let w = theme::chip(r, t, s, x, y, n, on, false, None);
+            spot(x, w, i as u64 + 1);
             if focused == Some(i + 1) {
                 r.ring((x - 3.0) * s, (y - 3.0) * s, (w + 6.0) * s, (theme::CHIP_H + 6.0) * s, (theme::CHIP_H / 2.0 + 3.0) * s, 3.0 * s, WHITE);
             }
             x += w + 7.0;
         }
+        r.clip(None);
     }
 
     fn paint_rows(&mut self, r: &mut Renderer, t: &mut Text, s: f32, oy: f32) {

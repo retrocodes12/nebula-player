@@ -8,6 +8,7 @@ use std::sync::mpsc::channel;
 impl PlayerScreen {
     pub(super) fn choose(&mut self, tool: Tool, row: usize, sv: &Services) {
         match tool {
+            Tool::Audio if self.dash_audios().is_some() => self.choose_dash_audio(row, sv),
             Tool::Audio => {
                 self.audio_ix = row;
                 if let Ok(p) = &self.player {

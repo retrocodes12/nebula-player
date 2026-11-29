@@ -10,6 +10,8 @@ pub mod es;
 pub mod frames;
 pub mod hls;
 mod lane;
+mod lang;
+pub use lang::{audio, same_lang, set_audio, two_letter};
 mod mp4;
 pub mod mpd;
 mod net;
@@ -49,6 +51,9 @@ pub struct Session {
     pub info: Arc<Mutex<Option<Info>>>,
     /// The picture sizes the stream offers as (width, height), tallest first (for the Quality list).
     pub heights: Arc<Mutex<Vec<(u32, u32)>>>,
+    /// The sound languages the stream offers, in its order, and the one being played (a stream with several:
+    /// the player's Audio list; the joined stream carries only one, so a change opens it again).
+    pub audios: Arc<Mutex<(Vec<String>, String)>>,
     /// A place (in seconds) the viewer asked to jump to, taken up by the maker of the stream.
     pub seek: Arc<Mutex<Option<f64>>>,
     /// An HLS stream this engine does not make (the TV reads it itself): open it through the relay instead.
@@ -140,7 +145,7 @@ fn best_video(reps: &[Rep]) -> Option<&Rep> {
 fn best_audio<'a>(reps: &'a [Rep], lang: &str) -> Option<&'a Rep> {
     let known = |r: &&Rep| ["mp4a", "ec-3", "ac-3"].iter().any(|c| r.codecs.starts_with(c)) || r.codecs.is_empty();
     let reps: Vec<&Rep> = if reps.iter().any(|r| known(&r)) { reps.iter().filter(known).collect() } else { reps.iter().collect() };
-    let mine = |r: &&&Rep| !lang.is_empty() && r.lang.to_lowercase().starts_with(lang);
+    let mine = |r: &&&Rep| same_lang(&r.lang, lang);
     let pool: Vec<&Rep> = if reps.iter().any(|r| mine(&r)) { reps.iter().filter(mine).copied().collect() } else { reps.clone() };
     pool.iter().max_by_key(|r| r.bandwidth).copied()
 }
@@ -157,6 +162,7 @@ struct Shared {
     shape: Arc<Mutex<Option<(bool, Option<i64>)>>>,
     info: Arc<Mutex<Option<Info>>>,
     heights: Arc<Mutex<Vec<(u32, u32)>>>,
+    audios: Arc<Mutex<(Vec<String>, String)>>,
     seek: Arc<Mutex<Option<f64>>>,
     handed_back: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -229,7 +235,23 @@ fn run(sink: &Sink, url: &str, keys: &Keys, headers: Vec<(String, String)>, lang
         all.dedup_by_key(|s| s.1);
         *h = all;
     }
-    let picked: Vec<(Rep, u32)> = best_video(&list.video).map(|r| (r.clone(), 1)).into_iter().chain(best_audio(&list.audio, lang).map(|r| (r.clone(), 2))).collect();
+    // The language chosen in the player's Audio list, else the profile's.
+    let chosen = audio();
+    let lang = if chosen.is_empty() { lang } else { chosen.as_str() };
+    let sound = best_audio(&list.audio, lang);
+    if let Ok(mut a) = shared.audios.lock() {
+        let mut langs: Vec<String> = Vec::new();
+        for r in &list.audio {
+            if !r.lang.is_empty() && !langs.iter().any(|l| same_lang(l, &r.lang)) {
+                langs.push(r.lang.clone());
+            }
+        }
+        *a = (langs, sound.map(|r| r.lang.clone()).unwrap_or_default());
+    }
+    let picked: Vec<(Rep, u32)> = best_video(&list.video).map(|r| (r.clone(), 1)).into_iter().chain(sound.map(|r| (r.clone(), 2))).collect();
+    // What is put together, for the TV's log (a picture the TV does not show is read from here and its answers).
+    let said: Vec<String> = picked.iter().map(|(r, id)| if *id == 1 { format!("picture {}\u{d7}{} {} {:.1} Mb/s", r.width, r.height, r.codecs, r.bandwidth as f64 / 1e6) } else { format!("sound {} {}", if r.lang.is_empty() { "-" } else { &r.lang }, r.codecs) }).collect();
+    crate::log(&format!("dash: {}{} of {} picture and {} sound streams", said.join(", "), if list.live { " (live)" } else { "" }, list.video.len(), list.audio.len()));
     let mut lanes: Vec<Lane> = Vec::new();
     let mut video_init = Vec::new();
     for (rep, id) in picked {
@@ -420,8 +442,8 @@ pub fn start(engine: &Engine, url: &str, keys: Keys, headers: Vec<(String, Strin
         (_, Some(f)) => Sink::Frames(f.clone()),
         _ => unreachable!("one way out is always chosen"),
     };
-    let session = Session { handle, frames, status: Arc::default(), shape: Arc::default(), info: Arc::default(), heights: Arc::default(), seek: Arc::new(Mutex::new(start_at.filter(|at| as_frames && *at > 1.0))), handed_back: Arc::default() };
-    let shared = Shared { status: session.status.clone(), shape: session.shape.clone(), info: session.info.clone(), heights: session.heights.clone(), seek: session.seek.clone(), handed_back: session.handed_back.clone() };
+    let session = Session { handle, frames, status: Arc::default(), shape: Arc::default(), info: Arc::default(), heights: Arc::default(), audios: Arc::default(), seek: Arc::new(Mutex::new(start_at.filter(|at| as_frames && *at > 1.0))), handed_back: Arc::default() };
+    let shared = Shared { status: session.status.clone(), shape: session.shape.clone(), info: session.info.clone(), heights: session.heights.clone(), audios: session.audios.clone(), seek: session.seek.clone(), handed_back: session.handed_back.clone() };
     let (url, lang) = (url.to_string(), lang.to_string());
     std::thread::spawn(move || {
         run(&sink, &url, &keys, headers, &lang, &shared);

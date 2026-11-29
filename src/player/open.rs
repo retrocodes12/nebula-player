@@ -48,6 +48,7 @@ pub fn warm(play: &Play, sv: &Services) {
     let mut w = Warm { url: play.url.clone(), at: Instant::now(), made: None, held: None };
     if dash && !crate::fed::wanted() {
         crate::dash::set_cap(0);
+        crate::dash::set_audio("");
         w.made = Some(crate::dash::start(e, &clean, keys, play.headers.clone(), &prefs::lang(&sv.prefs, "audioLang"), false, None));
     } else if !dash && !hls && crate::account::device("buffer") != "off" {
         w.held = e.open(&play.url, play.headers.clone(), crate::ahead::budget());

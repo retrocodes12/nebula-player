@@ -68,7 +68,38 @@ impl PlayerScreen {
         }
         crate::dash::set_cap(height);
         crate::log(&format!("player: quality {}", self.quality_label()));
-        // Opened again from this second (a live stream from its live edge).
+        self.reopen(sv);
+        self.subs.note = (format!("Quality: {}", self.quality_label()), sv.now + 3.0);
+    }
+
+    /// The sound languages of a stream this app joins, when it has several, and the one playing. The TV sees only
+    /// the one joined in, so these are the Audio list's rows instead of the TV's tracks.
+    pub(super) fn dash_audios(&self) -> Option<(Vec<String>, usize)> {
+        let (langs, now) = self.made.as_ref()?.audios.lock().ok()?.clone();
+        let at = langs.iter().position(|l| crate::dash::same_lang(l, &now)).unwrap_or(0);
+        (langs.len() > 1).then_some((langs, at))
+    }
+
+    /// A language's name for the Audio list ("mal" = Malayalam), else its tag as given.
+    pub(super) fn lang_label(tag: &str) -> String {
+        match crate::prefs::lang_name(&crate::dash::two_letter(tag)) {
+            "Device" => tag.to_uppercase(),
+            name => name.to_string(),
+        }
+    }
+
+    /// Another sound language of a joined stream: it is put together again with that one, from this second.
+    pub(super) fn choose_dash_audio(&mut self, row: usize, sv: &Services) {
+        let Some((langs, now)) = self.dash_audios() else { return };
+        let Some(lang) = langs.get(row).filter(|_| row != now).cloned() else { return };
+        crate::dash::set_audio(&lang);
+        crate::log(&format!("player: sound {}", Self::lang_label(&lang)));
+        self.reopen(sv);
+        self.subs.note = (format!("Audio: {}", Self::lang_label(&lang)), sv.now + 3.0);
+    }
+
+    /// The stream opened again the way it is chosen now (quality, sound), from this second (live: its live edge).
+    fn reopen(&mut self, sv: &Services) {
         let at = if self.live || !self.started { self.resume_ms } else { Some(self.pos_ms.max(0)) };
         self.player = Err(String::new());
         (self.made, self.held, self.relayed) = (None, None, None);
@@ -77,13 +108,21 @@ impl PlayerScreen {
         (self.made, self.held, self.relayed, self.player) = (o.made, o.held, o.relayed, o.player);
         self.resume_ms = at.filter(|_| !fed);
         (self.started, self.failed, self.opened, self.buffering) = (false, None, None, false);
-        self.subs.note = (format!("Quality: {}", self.quality_label()), sv.now + 3.0);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sound_languages_read_by_name() {
+        assert_eq!(PlayerScreen::lang_label("eng"), "English");
+        assert_eq!(PlayerScreen::lang_label("hin"), "Hindi");
+        assert_eq!(PlayerScreen::lang_label("mal"), "Malayalam");
+        assert_eq!(PlayerScreen::lang_label("pt-BR"), "Portuguese");
+        assert_eq!(PlayerScreen::lang_label("xyz"), "XYZ");
+    }
 
     #[test]
     fn sizes_read_as_the_web_player_names_them() {

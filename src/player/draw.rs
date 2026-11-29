@@ -254,7 +254,7 @@ impl PlayerScreen {
         let labels: Vec<(&str, String)> = tools.iter().map(|tool| match tool {
             Tool::Subtitles => ("Subtitles", sub_on.clone()),
             Tool::Quality => ("Quality", self.quality_label()),
-            Tool::Audio => ("Audio", String::new()),
+            Tool::Audio => ("Audio", self.dash_audios().map_or(String::new(), |(langs, at)| Self::lang_label(&langs[at]))),
             Tool::Speed => ("Speed", rate_name(self.rate())),
             Tool::Chapters => ("Chapters", String::new()),
             Tool::Party => ("Watch party", self.party_rows.first().and_then(|r| r.strip_prefix("Code ")).map(|r| r.split(' ').next().unwrap_or("").to_string()).unwrap_or_default()),

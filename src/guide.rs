@@ -254,6 +254,9 @@ impl Screen for Guide {
         let ox = CONTENT_X - self.scroll.0;
         let lanes_x = CONTENT_X + LABEL;
         r.clip(Some([lanes_x * s, TOP * s, (1920.0 - lanes_x) * s, (1080.0 - TOP) * s]));
+        // Now: a red line through the lanes, behind the blocks (`.g-now`, z-index -1).
+        let nx = ox + self.x(now) - CONTENT_X;
+        r.fill((nx - 1.0) * s, TOP * s, 2.0 * s, 1080.0 * s, RED);
         for (li, (_, lane)) in self.lanes.iter().enumerate() {
             let y = TOP + li as f32 * LANE - self.scroll.1;
             if !(TOP - LANE..1080.0).contains(&y) {
@@ -268,18 +271,23 @@ impl Screen for Guide {
                 let w = (x1 - x0 - 6.0).max(40.0);
                 // `.gblock`: grey, 12 px corners; on now, a red edge inside its left; lit, lighter in a white ring.
                 r.rrect(x0 * s, (y + 6.0) * s, w * s, 80.0 * s, 12.0 * s, if lit { theme::L3 } else { theme::L2 });
+                // The part of the block on screen: its words fit there (`overflow: hidden`), never past its edges.
+                let (vis_l, vis_r) = (x0.max(lanes_x), (x0 + w).min(1920.0));
                 if slot.live {
-                    r.clip(Some([x0.max(lanes_x) * s, (y + 6.0).max(TOP) * s, 3.0 * s, 80.0 * s]));
-                    r.rrect(x0 * s, (y + 6.0) * s, 24.0 * s, 80.0 * s, 12.0 * s, RED);
-                    r.clip(Some([lanes_x * s, TOP * s, (1920.0 - lanes_x) * s, (1080.0 - TOP) * s]));
+                    // `box-shadow: inset 3px 0 0 red`: a red edge inside its left side.
+                    r.rrect(vis_l * s, (y + 9.0) * s, 3.0 * s, 74.0 * s, 1.5 * s, RED);
                 }
                 if lit {
                     r.ring((x0 - 3.0) * s, (y + 3.0) * s, (w + 6.0) * s, 86.0 * s, 15.0 * s, 3.0 * s, WHITE);
                 }
                 let (left, right, top) = (x0.max(lanes_x), (x0 + w).min(1880.0), (y + 6.0).max(TOP));
                 crate::point::spot(left * s, top * s, (right - left) * s, (y + 86.0 - top) * s, crate::point::id(1, crate::point::pair(li, bi)));
-                let tx = x0.max(lanes_x) + 14.0;
-                let name = t.ellipsis(SEMIBOLD, px(17.0, s), &slot.item.name, (w - 28.0).max(10.0) * s, false);
+                let tx = vis_l + 14.0;
+                let room = vis_r - tx - 14.0;
+                if room < 24.0 {
+                    continue;
+                }
+                let name = t.ellipsis(SEMIBOLD, px(17.0, s), &slot.item.name, room * s, false);
                 // Name and time stand in the block's middle (`.gb-in`: 20 + 4 + 17).
                 let cy = y + 6.0 + 40.0 - 20.5;
                 t.draw(r, SEMIBOLD, px(17.0, s), tx * s, (cy + 16.6) * s, &name, WHITE);
@@ -288,25 +296,30 @@ impl Screen for Guide {
                     t.draw(r, MONO, px(13.0, s), (tx + 15.0) * s, (cy + 24.0 + 13.1) * s, "Live", theme::INK2);
                 } else {
                     let when = format!("{} \u{2013} {}", crate::ui::clock_at(slot.start), crate::ui::clock_at(slot.end));
+                    let when = t.ellipsis(MONO, px(13.0, s), &when, room * s, false);
                     t.draw(r, MONO, px(13.0, s), tx * s, (cy + 24.0 + 13.1) * s, &when, theme::INK2);
                 }
             }
         }
-        // Now: a red line through the lanes.
-        let nx = ox + self.x(now) - CONTENT_X;
-        r.fill((nx - 1.0) * s, TOP * s, 2.0 * s, 1080.0 * s, RED);
         r.clip(None);
         // The ruler (`.g-ruler`): every half hour, a hairline and its time; "Now" in a red pill.
         r.fill(lanes_x * s, RULER * s, (1920.0 - lanes_x) * s, 48.0 * s, BLACK);
         r.clip(Some([lanes_x * s, RULER * s, (1920.0 - lanes_x) * s, 48.0 * s]));
+        let tw = t.width(MONO, px(13.0, s), "Now") / s + 18.0;
         let mut tm = self.from;
         while self.x(tm) - self.scroll.0 < 1920.0 {
             let x = ox + self.x(tm) - CONTENT_X;
             r.fill(x * s, RULER * s, (1.0 * s).max(1.0), 48.0 * s, theme::HAIR);
-            t.draw(r, MONO, px(14.0, s), (x + 8.0) * s, (RULER + 15.0 + 14.1) * s, &crate::ui::clock_at(tm), theme::INK2);
+            // A time under the Now tag keeps its tick, not its words (the og's rule, and wherever its words would
+            // run under the tag).
+            let words = crate::ui::clock_at(tm);
+            let ww = t.width(MONO, px(14.0, s), &words) / s;
+            let under = x + 8.0 < nx + tw / 2.0 + 6.0 && x + 8.0 + ww > nx - tw / 2.0 - 6.0;
+            if !(x > nx - 40.0 && x < nx + 110.0) && !under {
+                t.draw(r, MONO, px(14.0, s), (x + 8.0) * s, (RULER + 15.0 + 14.1) * s, &words, theme::INK2);
+            }
             tm += 30.0 * 60_000.0;
         }
-        let tw = t.width(SEMIBOLD, px(13.0, s), "Now") / s + 18.0;
         r.rrect((nx - tw / 2.0) * s, (RULER + 10.0) * s, tw * s, 26.0 * s, 13.0 * s, RED);
         t.draw(r, MONO, px(13.0, s), (nx - tw / 2.0 + 9.0) * s, (RULER + 10.0 + 17.5) * s, "Now", WHITE);
         r.clip(None);

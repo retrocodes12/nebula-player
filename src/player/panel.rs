@@ -242,7 +242,7 @@ impl PlayerScreen {
         if self.has_qualities() {
             out.push(Tool::Quality);
         }
-        if self.audio.len() > 1 {
+        if self.audio.len() > 1 || self.dash_audios().is_some() {
             out.push(Tool::Audio);
         }
         if reports {
@@ -262,7 +262,7 @@ impl PlayerScreen {
 
     pub(super) fn rows(&self, tool: Tool) -> Vec<String> {
         match tool {
-            Tool::Audio => self.audio.clone(),
+            Tool::Audio => self.dash_audios().map_or_else(|| self.audio.clone(), |(langs, _)| langs.iter().map(|l| Self::lang_label(l)).collect()),
             Tool::Quality => self.quality_rows(),
             Tool::Speed => RATES.iter().map(|r| rate_name(*r)).collect(),
             Tool::Chapters => self.chapter_rows(),
@@ -275,7 +275,7 @@ impl PlayerScreen {
 
     pub(super) fn current(&self, tool: Tool) -> usize {
         match tool {
-            Tool::Audio => self.audio_ix,
+            Tool::Audio => self.dash_audios().map_or(self.audio_ix, |(_, at)| at),
             Tool::Quality => self.quality_now(),
             Tool::Speed => self.rate_ix,
             Tool::Picture => self.fit_ix,

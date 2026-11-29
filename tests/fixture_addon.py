@@ -13,6 +13,11 @@ MANIFEST = {"id": "dev.nebula.fixture", "version": "1.1.0", "name": "Fixture Str
             "behaviorHints": {"configurable": True}}
 CLIP = "https://play.rifflehq.in/site/promo.mp4"
 
+# A second argument names the add-on (several fixtures with long names test how chips wrap and slide).
+if len(sys.argv) > 2:
+    MANIFEST["name"] = sys.argv[2]
+
+
 def streams(ident):
     parts = ident.split(":")
     tag = "S%02dE%02d." % (int(parts[1]), int(parts[2])) if len(parts) == 3 else "2026."

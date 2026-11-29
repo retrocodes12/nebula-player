@@ -10,6 +10,8 @@ use crate::ui::{Button, Nav, Screen, Services};
 const WHEEL_GAP: f32 = 0.28;
 /// The rail's pointer spots.
 const RAIL_ZONE: u64 = 60;
+/// How far (1080p units) the pointer must move after a key before it takes the focus again.
+const JITTER: f32 = 40.0;
 
 pub struct App {
     pub sv: Services,
@@ -25,6 +27,11 @@ pub struct App {
     pub rail: Rail,
     /// The profile at the rail's top.
     pub me: Me,
+    /// Where the remote's pointer was last, and where it was when a key or a wheel notch last moved the focus: until
+    /// the pointer moves away from there, it does not take the focus back (a hand holding the Magic Remote still
+    /// sends small moves, and each one put the focus on the row under the pointer, so the wheel could not scroll).
+    pointer_at: (f32, f32),
+    hover_from: Option<(f32, f32)>,
     /// Its picture's name, as `me.face` was made from it.
     me_pic: String,
     /// The schedule look-up for the rail's Guide, while it runs.
@@ -36,7 +43,7 @@ const HOLD_AT_MOST: f32 = 8.0;
 
 impl App {
     pub fn new(sv: Services, home: Home) -> App {
-        App { sv, home, stack: Vec::new(), quit: false, reload: false, hold: false, rail: Rail::default(), me: Me::default(), me_pic: String::new(), guide_scan: None, guide_asked: false }
+        App { sv, home, stack: Vec::new(), quit: false, reload: false, hold: false, rail: Rail::default(), me: Me::default(), pointer_at: (-1.0, -1.0), hover_from: None, me_pic: String::new(), guide_scan: None, guide_asked: false }
     }
 
     /// Home is what the viewer sees (nothing is open over it).
@@ -114,6 +121,7 @@ impl App {
     pub fn button(&mut self, b: Button, r: &mut Renderer) {
         // What was drawn may no longer be where it was: no pointer look until the next frame is drawn.
         crate::point::clear();
+        self.hover_from = Some(self.pointer_at);
         if self.rail.focus.is_some() {
             match self.rail.key(b) {
                 RailMove::Open(e) => self.open_entry(e, r),
@@ -136,8 +144,15 @@ impl App {
             Some(top) => top.as_mut(),
             None => &mut self.home,
         };
+        // A small move after a key or a wheel notch is the hand, not a choice: it does not take the focus.
+        let still = |from: Option<(f32, f32)>| from.is_some_and(|(x, y)| (p.x - x).hypot(p.y - y) < JITTER * sv.s);
+        if p.moved && still(self.hover_from) {
+            p.moved = false;
+            changed |= top.pointed(sv);
+        }
         if p.moved {
             p.moved = false;
+            (self.pointer_at, self.hover_from) = ((p.x, p.y), None);
             changed |= top.pointed(sv);
             match crate::point::hit(p.x, p.y) {
                 // Resting on the rail opens it there; leaving it closes it.
