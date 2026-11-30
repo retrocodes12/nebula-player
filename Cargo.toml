@@ -1,6 +1,6 @@
 [package]
 name = "nebula-native"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 description = "Nebula Player drawn natively on the GPU, for LG webOS TVs."
 publish = false
