@@ -196,13 +196,17 @@ pub fn init_of(video_init: &[u8], tracks: &[&Track], total: Option<f64>) -> Opti
     let mut mvex = Vec::new();
     if let Some(secs) = total {
         // mvhd: version and flags, two dates, the timescale, the length (long form: eight-byte dates and length).
-        let wide = moov[8] == 1;
-        let scale = be32(&moov, if wide { 28 } else { 20 }).max(1);
+        // The two lengths told, here and in `mehd`, must be one and the same (`length`): cut short to fit, this one
+        // would be a length nobody chose.
+        let scale = be32(&moov, if moov[8] == 1 { 28 } else { 20 }).max(1);
         let length = (secs * scale as f64) as u64;
-        if wide {
+        if moov[8] != 1 && length >= u32::MAX as u64 {
+            moov = long_mvhd(&moov);
+        }
+        if moov[8] == 1 {
             moov[32..40].copy_from_slice(&length.to_be_bytes());
         } else {
-            put32(&mut moov, 24, length.min(u32::MAX as u64) as u32);
+            put32(&mut moov, 24, length as u32);
         }
         mvex.extend_from_slice(&wrap(b"mehd", &[&[1, 0, 0, 0][..], &length.to_be_bytes()].concat()));
     }
@@ -214,6 +218,13 @@ pub fn init_of(video_init: &[u8], tracks: &[&Track], total: Option<f64>) -> Opti
     let mut out = wrap(b"ftyp", b"isom\0\0\x02\0isomiso6mp41");
     out.extend_from_slice(&wrap(b"moov", &moov));
     Some(out)
+}
+
+/// The same `mvhd` box in its long form, whose length has room for any clock.
+fn long_mvhd(short: &[u8]) -> Vec<u8> {
+    let b = &short[8..];
+    let dates = [&[0; 4][..], &b[4..8], &[0; 4], &b[8..12]].concat();
+    wrap(b"mvhd", &[&[1][..], &b[1..4], &dates, &b[12..16], &[0; 4], &b[16..20], &b[20..]].concat())
 }
 
 /// One sample of a piece: where it lies in the piece's bytes, and what a player must be told about it.
@@ -375,6 +386,25 @@ pub fn chunk(seg: &[u8], id: u32, sequence: u32, time: u64, version: u8, samples
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_lengths_told_are_the_same_whatever_the_clock() {
+        // A short mvhd: dates 1 and 2, the timescale, no length, then what follows (rate … the next track's number).
+        let mvhd = |scale: u32| wrap(b"mvhd", &[&[0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2][..], &scale.to_be_bytes(), &[0; 4], &[7; 76], &[0, 0, 0, 9]].concat());
+        for (scale, secs, long) in [(1000, 186.25, false), (1000, 86_425.25, false), (90_000, 186.25, false), (90_000, 86_425.25, true), (1000, 1_796_103_324.25, true)] {
+            let out = init_of(&wrap(b"moov", &mvhd(scale)), &[], Some(secs)).unwrap();
+            let (at, _, end) = path(&out, &[b"moov", b"mvhd"]).unwrap();
+            let m = &out[at..end];
+            assert_eq!((m[8], m.len()), if long { (1, 120) } else { (0, 108) }, "{scale} {secs}");
+            let told = if long { be64(m, 32) } else { be32(m, 24) as u64 };
+            let (_, mehd, _) = path(&out, &[b"moov", b"mvex", b"mehd"]).unwrap();
+            assert_eq!((told, be64(&out, mehd + 4)), ((secs * scale as f64) as u64, told), "{scale} {secs}");
+            // Everything else stays: the dates, the clock, what follows the length, and the next track's number.
+            let (created, changed, clock) = if long { (be64(m, 12), be64(m, 20), be32(m, 28)) } else { (be32(m, 12) as u64, be32(m, 16) as u64, be32(m, 20)) };
+            assert_eq!((created, changed, clock), (1, 2, scale));
+            assert_eq!((&m[m.len() - 80..m.len() - 4], be32(m, m.len() - 4)), (&[7u8; 76][..], 1));
+        }
+    }
 
     #[test]
     fn a_piece_is_read_and_rebuilt_sample_for_sample() {
