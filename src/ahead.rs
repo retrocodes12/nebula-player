@@ -387,7 +387,7 @@ fn serve(mut sock: TcpStream, sources: &Sources, feeds: &Feeds, relays: &relay::
     if let Some(id) = path.strip_prefix("/d/").and_then(|p| p.split('/').next()).and_then(|v| v.parse::<u64>().ok()) {
         let feed = feeds.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned();
         return match feed {
-            Some(f) => f.serve(&mut sock),
+            Some(f) => f.serve(&mut sock, &method, range.as_deref()),
             None => {
                 let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             }

@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 /// One thing made for the television: a short joined piece, or a frame.
 pub enum Out {
-    Bytes(Vec<u8>),
+    /// With whether it is a picture piece that begins with a key frame.
+    Bytes(Vec<u8>, bool),
     Frame(es::Frame),
 }
 
@@ -29,7 +30,7 @@ impl Sink {
 
     pub fn push(&self, out: Out) -> bool {
         match (self, out) {
-            (Sink::Joined(f), Out::Bytes(b)) => f.push(b),
+            (Sink::Joined(f), Out::Bytes(b, key)) => f.push(b, key),
             (Sink::Frames(f), Out::Frame(fr)) => f.push(fr),
             _ => true,
         }
@@ -72,6 +73,9 @@ pub struct Lane {
 /// sound close together in the stream: a few seconds of one before any of the other and it stalls.
 const SLICE: f64 = 0.5;
 
+/// A sample's flag for "not a key frame" (`sample_is_non_sync_sample`).
+const NOT_KEY: u32 = 0x1_0000;
+
 impl Lane {
     /// Decrypts a fetched segment and makes of it what the way out wants: frames, or short joined pieces.
     pub fn take(&mut self, mut bytes: Vec<u8>, sequence: &mut u32, as_frames: bool) {
@@ -93,7 +97,8 @@ impl Lane {
                 // A slice is closed when it is long enough (or, for samples that tell no duration, after a handful).
                 let last = i + 1 == run.samples.len();
                 if last || span as f64 / scale >= SLICE || (span == 0 && i + 1 - from >= 12) {
-                    self.ready.push_back((time as f64 / scale, Out::Bytes(mp4::chunk(&bytes, self.id, *sequence, time, run.version, &run.samples[from..=i]))));
+                    let key = self.id == 1 && run.samples[from].flags & NOT_KEY == 0;
+                    self.ready.push_back((time as f64 / scale, Out::Bytes(mp4::chunk(&bytes, self.id, *sequence, time, run.version, &run.samples[from..=i]), key)));
                     *sequence += 1;
                     (from, time, span) = (i + 1, time + span, 0);
                 }
