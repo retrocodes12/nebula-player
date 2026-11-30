@@ -36,6 +36,12 @@ impl Sink {
         }
     }
 
+    /// Sends a joined stream's head, which says it lasts `length` seconds. False: it cannot be made of these.
+    pub fn head(&self, video_init: &[u8], lanes: &[Lane], length: f64) -> bool {
+        let Sink::Joined(feed) = self else { return true };
+        mp4::init_of(video_init, &lanes.iter().map(|l| &l.track).collect::<Vec<_>>(), Some(length)).map(|h| feed.set_head(h)).is_some()
+    }
+
     /// Seconds of frames waiting to be played (a joined stream is not measured).
     pub fn held(&self) -> f64 {
         match self {

@@ -1,5 +1,6 @@
 //! Sound languages of a stream: matching a manifest's tags ("mal", "en-US") with the profile's two-letter
 //! choice ("ml"), and the viewer's choice in the player's Audio list.
+use super::mpd::Rep;
 use std::sync::Mutex;
 
 /// The viewer's choice in the player's Audio list for a stream with several sound languages ("" = the profile's).
@@ -40,6 +41,17 @@ pub fn two_letter(tag: &str) -> String {
 /// ("pt-BR" is "pt"). No prefix match: "est" is not "es".
 pub fn same_lang(tag: &str, want: &str) -> bool {
     !want.trim().is_empty() && two_letter(tag) == two_letter(want)
+}
+
+/// The languages these sound streams offer, each once, in their order.
+pub fn offered(reps: &[Rep]) -> Vec<String> {
+    let mut langs: Vec<String> = Vec::new();
+    for r in reps {
+        if !r.lang.is_empty() && !langs.iter().any(|l| same_lang(l, &r.lang)) {
+            langs.push(r.lang.clone());
+        }
+    }
+    langs
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ pub mod frames;
 pub mod hls;
 mod lane;
 mod lang;
+mod length;
 pub use lang::{audio, same_lang, set_audio, two_letter};
 mod mp4;
 pub mod mpd;
@@ -29,6 +30,7 @@ pub type Keys = Vec<([u8; 16], [u8; 16])>;
 
 /// How far behind a live stream's newest piece playback starts: room to ride out a slow piece.
 const LIVE_DELAY: f64 = 12.0;
+const UNREADABLE: &str = "The stream is in a form this app does not read";
 
 /// What the picture and the sound are, for a decoder that is fed frames.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -190,7 +192,7 @@ fn open_rep(net: &Net, mut rep: Rep, id: u32, keys: &mut Keys, ask_at: &std::cel
         _ => net.get(&mpd::join(&rep.base, &mpd::fill(&rep.init, &rep.id, 0, 0, rep.bandwidth))).map(|(head, _)| head),
     };
     let init = first.ok_or("The stream's first piece did not come")?;
-    let track = mp4::track(&init, id).ok_or("The stream is in a form this app does not read")?;
+    let track = mp4::track(&init, id).ok_or(UNREADABLE)?;
     // A protected stream that came without its key: the manifest's licence address is asked once.
     if track.protection.as_ref().is_some_and(|p| !keys.iter().any(|(kid, _)| *kid == p.kid) && keys.len() != 1) {
         if let Some(at) = ask_at.borrow_mut().take() {
@@ -240,13 +242,7 @@ fn run(sink: &Sink, url: &str, keys: &Keys, headers: Vec<(String, String)>, lang
     let lang = if chosen.is_empty() { lang } else { chosen.as_str() };
     let sound = best_audio(&list.audio, lang);
     if let Ok(mut a) = shared.audios.lock() {
-        let mut langs: Vec<String> = Vec::new();
-        for r in &list.audio {
-            if !r.lang.is_empty() && !langs.iter().any(|l| same_lang(l, &r.lang)) {
-                langs.push(r.lang.clone());
-            }
-        }
-        *a = (langs, sound.map(|r| r.lang.clone()).unwrap_or_default());
+        *a = (lang::offered(&list.audio), sound.map(|r| r.lang.clone()).unwrap_or_default());
     }
     let picked: Vec<(Rep, u32)> = best_video(&list.video).map(|r| (r.clone(), 1)).into_iter().chain(sound.map(|r| (r.clone(), 2))).collect();
     // What is put together, for the TV's log (a picture the TV does not show is read from here and its answers).
@@ -273,10 +269,12 @@ fn run(sink: &Sink, url: &str, keys: &Keys, headers: Vec<(String, String)>, lang
     if let Ok(mut i) = shared.info.lock() {
         *i = Some(told);
     }
-    if let Sink::Joined(feed) = sink {
-        let Some(head) = mp4::init_of(&video_init, &lanes.iter().map(|l| &l.track).collect::<Vec<_>>(), list.total.filter(|_| !list.live)) else { return set(status, "The stream is in a form this app does not read", true) };
-        feed.set_head(head);
+    // A film's head goes out at once; a live one's with its first piece, whose time its length counts from (`length`).
+    let total = list.total.filter(|_| !list.live);
+    if total.is_some_and(|t| !sink.head(&video_init, &lanes, length::film(t))) {
+        return set(status, UNREADABLE, true);
     }
+    let mut headless = total.is_none();
     let what = lanes.first().filter(|l| l.id == 1).map_or(String::new(), |l| format!(" · {}\u{d7}{}", l.rep.width, l.rep.height));
     set(status, &format!("{}{what}", if list.live { "Live" } else { "Stream" }), false);
 
@@ -426,6 +424,9 @@ fn run(sink: &Sink, url: &str, keys: &Keys, headers: Vec<(String, String)>, lang
         let Some((at, out)) = lane.ready.pop_front() else { continue };
         if as_frames && lane.id != 1 && at < begins - 0.001 {
             continue;
+        }
+        if std::mem::take(&mut headless) && !sink.head(&video_init, &lanes, length::live(at)) {
+            return set(status, UNREADABLE, true);
         }
         if !sink.push(out) {
             return;
