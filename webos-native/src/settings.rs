@@ -47,6 +47,8 @@ enum Kind {
     /// One of the subtitle looks (its place in the panel's order).
     Look(usize),
     SignIn,
+    /// The Nebula Profile page, or one of its forms when signed out.
+    Profile(Option<crate::nprofile::Form>),
     SignOut,
     Switch,
     AskWho,
@@ -135,6 +137,7 @@ impl Settings {
                     Some(name) => {
                         let armed = sv.now < self.armed_until;
                         rows.push(plain("Signed in", format!("As {}. Your add-ons, progress and My List are in step with your other devices.", if name.is_empty() { "your profile" } else { name }), if armed { "Press again to sign out" } else { "Sign out of this TV" }, Kind::SignOut));
+                        rows.push(plain("Nebula Profile", "Your name and colour, your devices, signing in another TV, the password.".to_string(), "Open", Kind::Profile(None)));
                         rows.push(plain("Manage profiles", "Add one, rename, change a colour, or remove one. Up to six.".to_string(), "Open", Kind::Manage));
                         if sv.profiles.lock().is_ok_and(|l| l.len() > 1) {
                             let who = sv.profiles.lock().ok().and_then(|l| l.iter().find(|x| x.id == account::viewer().0).map(|x| x.name.clone())).unwrap_or_default();
@@ -142,7 +145,12 @@ impl Settings {
                             rows.push(plain("Ask at launch", "Ask who's watching every time the app opens.".to_string(), if account::device("who_ask") == "0" { "Off" } else { "On" }, Kind::AskWho));
                         }
                     }
-                    None => rows.push(plain("Sign in or create a profile", "Sync add-ons, progress and My List across your devices.".to_string(), "Sign in", Kind::SignIn)),
+                    None => {
+                        rows.push(plain("Sign in or create a profile", "Sync add-ons, progress and My List across your devices. A code to approve from your phone.".to_string(), "Sign in", Kind::SignIn));
+                        rows.push(plain("Sign in with a password", "Your @handle and password, typed here.".to_string(), "Sign in", Kind::Profile(Some(crate::nprofile::Form::SignIn))));
+                        rows.push(plain("Make a Nebula Profile", "An @handle and a password, no email.".to_string(), "Make one", Kind::Profile(Some(crate::nprofile::Form::Create))));
+                        rows.push(plain("Forgot your password", "Set a new one with your recovery key.".to_string(), "Open", Kind::Profile(Some(crate::nprofile::Form::Recover))));
+                    }
                 }
                 rows
             }
@@ -239,6 +247,7 @@ impl Settings {
                 subs::save_style(&sv.sub_style, &style);
             }
             Kind::SignIn => return Nav::Push(Box::new(SignIn::new(sv))),
+            Kind::Profile(form) => return Nav::Push(Box::new(crate::nprofile::NProfile::new(sv, *form))),
             Kind::SignOut if sv.now < self.armed_until => {
                 account::forget();
                 return Nav::Reload;

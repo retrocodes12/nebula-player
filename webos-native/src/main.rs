@@ -33,6 +33,7 @@ pub use log::log;
 mod luna;
 mod media;
 mod mylist;
+mod nprofile;
 mod opts;
 mod pick;
 mod party;

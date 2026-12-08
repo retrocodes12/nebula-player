@@ -182,7 +182,7 @@ pub fn library(doc: &str) -> Vec<Item> {
     rows.into_iter().map(|(_, item)| item).collect()
 }
 
-fn creds_of(v: &Value) -> Option<Creds> {
+pub fn creds_of(v: &Value) -> Option<Creds> {
     let (gid, token) = (v["gid"].as_str()?, v["token"].as_str()?);
     let ok = gid.len() == 16 && token.len() == 32 && gid.chars().chain(token.chars()).all(|c| c.is_ascii_hexdigit());
     let name = v["profile"]["name"].as_str().filter(|n| !n.is_empty()).or(v["profile"]["handle"].as_str()).unwrap_or("").to_string();
