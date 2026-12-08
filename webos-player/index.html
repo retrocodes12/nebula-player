@@ -540,6 +540,10 @@
   .addon-cfg { display:inline-flex; align-items:center; }
   .addon-cfg svg { width:14px; height:14px; margin-right:6px; }
   @media (max-width:560px){ .addon-cfg { padding:7px 10px; } .addon-cfg svg { margin-right:0; } .addon-cfg span { display:none; } }
+  /* Copy link (issue #24): the manifest URL to the clipboard, for another device or a friend; a phone keeps the icon alone */
+  .addon-copy { display:inline-flex; align-items:center; }
+  .addon-copy svg { width:14px; height:14px; margin-right:6px; }
+  @media (max-width:560px){ .addon-copy { padding:7px 10px; } .addon-copy svg { margin-right:0; } .addon-copy span { display:none; } }
   .addon-hint { color:var(--label2); font-size:calc(13px * var(--ts)); padding:0 2px 10px; line-height:1.45; }
   html.tv .addon-hint { font-size:calc(16px * var(--ts)); }
   .empty { color:var(--label2); padding:12px 2px; font-size:calc(15px * var(--ts)); }
@@ -1256,10 +1260,25 @@
   #partyCard .pc-chatrow .field { flex:1; min-width:0; }
   #partyCard .pc-ask { background:var(--fill); border-radius:12px; padding:12px; margin:0 0 12px; }
   #partyCard .pc-ask p { margin:0 0 10px; font-size:calc(13px * var(--ts)); line-height:1.45; }
-  #partyCard .pc-react { display:flex; margin:10px 0 0; }
-  #partyCard .pc-react button { flex:1; font-size:calc(20px * var(--ts)); background:var(--fill); border:0; border-radius:12px;
+  #partyCard .pc-react { margin:10px 0 0; }
+  #partyCard .pc-react-row { display:flex; }
+  #partyCard .pc-react-row button { flex:1; font-size:calc(20px * var(--ts)); background:var(--fill); border:0; border-radius:12px;
     padding:6px 0; margin-right:6px; cursor:pointer; color:inherit; }
-  #partyCard .pc-react button:last-child { margin-right:0; }
+  #partyCard .pc-react-row button:last-child { margin-right:0; }
+  /* the sixth pill opens the picker (issue #22); in edit mode the slot being filled is ringed */
+  #partyCard .pc-react-row .pc-more { flex:0 0 auto; width:42px; color:var(--label2); }
+  #partyCard .pc-react-row .pc-more svg { width:16px; height:16px; display:block; margin:auto; }
+  #partyCard .pc-react-row button.on { box-shadow:0 0 0 2px var(--label); }
+  #partyCard .pc-emoji { background:var(--fill); border-radius:12px; padding:10px; margin:8px 0 0; }
+  #partyCard .pc-emoji-head { display:flex; align-items:center; margin:0 0 8px; }
+  #partyCard .pc-emoji-head p { flex:1; margin:0; font-size:calc(12px * var(--ts)); color:var(--label2); line-height:1.4; }
+  #partyCard .pc-emoji-head .chip { margin-left:6px; }
+  #partyCard .pc-emoji-grid { display:flex; flex-wrap:wrap; max-height:156px; overflow-y:auto; scrollbar-width:none; }
+  #partyCard .pc-emoji-grid button { width:12.5%; font-size:calc(19px * var(--ts)); background:transparent; border:0; border-radius:10px;
+    padding:4px 0; cursor:pointer; color:inherit; }
+  #partyCard .pc-emoji-grid button:hover { background:rgba(255,255,255,.08); }
+  #partyCard .pc-emoji-type { display:flex; margin:8px 0 0; }
+  #partyCard .pc-emoji-type .field { flex:1; min-width:0; margin-right:6px; }
   html.tv #partyCard .pc-react button:focus { box-shadow:0 0 0 3px rgba(255,255,255,.5); }
   #partyCard .pc-react button:focus-visible { box-shadow:0 0 0 3px rgba(255,255,255,.5); }
   #partyCard .pc-acts { margin:12px 0 0; }
@@ -1815,6 +1834,25 @@
   /* 6 px of room left and top for the ring (the selected chip's gapped one), handed back by the margin so nothing moves */
   #streamFilters { display:flex; overflow-x:auto; margin:-4px 0 18px -6px; padding:6px 0 6px 6px; scrollbar-width:none; }
   #streamFilters::-webkit-scrollbar { display:none; }
+  /* Filters (issue #23): a row hidden by them is only hidden, never rebuilt, so every mark on it stays as it was */
+  #streamList .stream.sf-out { display:none !important; }
+  #streamList .streamsec.sf-empty { display:none; }
+  #streamFilters .chip.sf-chip svg { width:1.1em; height:1.1em; vertical-align:-.18em; margin-right:6px; }
+  #streamFilters .sf-hid { flex:0 0 auto; align-self:center; color:var(--label3); font-size:calc(12px * var(--ts)); margin:0 8px 0 4px; white-space:nowrap; }
+  #sfPanel { margin:-8px 0 18px; padding:14px 16px 6px; background:var(--l2); border-radius:14px; box-shadow:inset 0 0 0 1px var(--sep); }
+  #sfPanel .sf-cat { margin:0 0 12px; }
+  #sfPanel .sf-head { display:flex; align-items:center; margin:0 0 7px; }
+  #sfPanel .sf-head b { flex:1; font-size:calc(12px * var(--ts)); font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--label2); }
+  #sfPanel .sf-head .chip { margin-left:6px; font-size:calc(12px * var(--ts)); padding:4px 11px; background:transparent; color:var(--label2); box-shadow:inset 0 0 0 1px var(--sep); }
+  #sfPanel .sf-opts { display:flex; flex-wrap:wrap; }
+  #sfPanel .sf-opts .chip { margin:0 7px 7px 0; font-size:calc(13px * var(--ts)); padding:6px 13px; background:transparent;
+    color:var(--label3); box-shadow:inset 0 0 0 1px var(--sep); text-decoration:line-through; }
+  #sfPanel .sf-opts .chip.on { background:var(--fill); color:var(--label); box-shadow:none; text-decoration:none; }
+  #sfPanel .sf-opts .chip small { color:var(--label3); font-family:var(--mono); font-size:.85em; margin-left:6px; }
+  #sfPanel .sf-foot { display:flex; align-items:center; margin:4px 0 10px; color:var(--label3); font-size:calc(12px * var(--ts)); }
+  #sfPanel .sf-foot span { flex:1; }
+  #sfPanel .chip.focusable:focus-visible { box-shadow:0 0 0 3px rgba(255,255,255,.5); }
+  html.tv #sfPanel .chip.focusable:focus { box-shadow:0 0 0 3px #fff; }
   #streamFilters .chip { flex:0 0 auto; margin-right:7px; white-space:nowrap; background:transparent;
     box-shadow:inset 0 0 0 1px var(--sep); color:var(--label2); font-size:calc(13px * var(--ts)); padding:7px 15px; }
   #streamFilters .chip:hover { background:var(--fill); color:var(--label); }
@@ -3849,6 +3887,7 @@
       </div>
       <div id="streamResume"><span id="srText"></span><button class="chip focusable" id="srBtn" type="button">Start over</button></div>
       <div id="streamFilters" style="display:none"></div>
+      <div id="sfPanel" style="display:none"></div>
       <div id="streamsSave" class="s-waitline s-saveline" role="status"></div>
       <div id="streamsWait" class="s-waitline" role="status" aria-live="polite"></div>
       <div id="streamList" class="streams"></div>
@@ -6924,6 +6963,24 @@
         setStatus((arr[idx].name || 'Add-on') + (arr[idx].off ? ' is off. It feeds nothing until you switch it back on.' : ' is on.'), 'ok');
       };
       card.appendChild(tog);
+      // Copy link (issue #24): the manifest URL to the clipboard. A TV has no clipboard anyone can paste from, so it shows none.
+      if (!IS_TV && /^https?:\/\//i.test(a.url || '')){
+        var cp = document.createElement('button'); cp.className = 'chip focusable addon-copy';
+        cp.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><span>Copy link</span>';
+        cp.title = 'Copy this add-on’s manifest link';
+        cp.setAttribute('aria-label', 'Copy the manifest link of ' + (a.name || 'this add-on'));
+        cp.onkeydown = function(ev){ if (ev.keyCode === 13) ev.stopPropagation(); };   // Enter here copies, not "open"
+        cp.onclick = function(ev){
+          ev.stopPropagation();
+          copyText(a.url).then(function(ok){
+            if (!ok){ setStatus('This browser would not copy the link.', 'err', 6000); return; }
+            // a configured add-on keeps its settings, and often a paid service's key, in its address
+            setStatus((a.name || 'Add-on') + ' link copied.' + (/\/[^\/?#]*(=|%7[BC]|\||[A-Za-z0-9_-]{20,})[^\/?#]*\/manifest\.json/i.test(a.url)
+              ? ' It carries your settings, and maybe a key to a paid service, so share it with care.' : ''), 'ok', 6000);
+          });
+        };
+        card.insertBefore(cp, tog);
+      }
       // Configure (issue #14): its settings change, its place stays. Shown once its manifest says it has settings.
       if (addonCfgPage(a.url)){
         var cfg = document.createElement('button'); cfg.className = 'chip focusable addon-cfg'; cfg.style.display = 'none';
@@ -9142,6 +9199,56 @@
   }
   function canStream(m, type, id){ return supports(m, 'stream', type, id); }
   function canMeta(m, type, id){ return supports(m, 'meta', type, id); }
+  // ---- a title from a catalog that names it its own way ----
+  // An add-on's catalog may give its titles its own ids (tmdb:…, an add-on's private scheme). Stream add-ons that only
+  // know IMDb ids (idPrefixes ['tt']) were then never asked, and the list held the catalog add-on's rows alone. The
+  // title's details carry its IMDb id (imdb_id, a tt id, an IMDb link), and an episode its season and number, so such
+  // an add-on is asked with "tt…" or "tt…:S:E" instead.
+  var imdbAliasCache = {};
+  function metaImdb(meta){
+    if (!meta) return '';
+    var c = [meta.imdb_id, meta.imdbId, meta.imdb, meta.id], i, m;
+    for (i = 0; i < c.length; i++) if ((m = /^(tt\d{5,10})(?::|$)/.exec(String(c[i] || '')))) return m[1];
+    var ls = meta.links || [];
+    for (i = 0; i < ls.length; i++) if ((m = /imdb\.com\/title\/(tt\d{5,10})/i.exec(String((ls[i] && ls[i].url) || '')))) return m[1];
+    return '';
+  }
+  /** The IMDb form of a title or episode id ('' when its details give none). Never rejects. */
+  function imdbAlias(type, id){
+    id = String(id || '');
+    if (/^tt\d{5,10}(:|$)/.test(id)) return Promise.resolve(id);
+    var ck = type + ':' + id;
+    if (Object.prototype.hasOwnProperty.call(imdbAliasCache, ck)) return Promise.resolve(imdbAliasCache[ck]);
+    var root = type === 'movie' ? id : seriesIdOf(id);
+    return fetchFullMeta(type, root, ctx.addon && ctx.addon.url).then(function(meta){
+      var tt = metaImdb(meta), out = '';
+      if (tt && root === id) out = tt;
+      else {
+        var vs = (meta && meta.videos) || [], v = null;
+        for (var i = 0; i < vs.length; i++) if (vs[i] && vs[i].id === id){ v = vs[i]; break; }
+        // the episode's own IMDb numbering when its details give it (Kitsu: imdb_id, imdbSeason, imdbEpisode) —
+        // an anime's absolute episode 30 can be IMDb's season 2 episode 5
+        var vtt = v && /^tt\d{5,10}$/.test(String(v.imdb_id || '')) ? v.imdb_id : tt;
+        if (vtt && v && +v.imdbSeason >= 0 && +v.imdbEpisode > 0 && v.imdbSeason !== '' && v.imdbEpisode !== '') out = vtt + ':' + (+v.imdbSeason) + ':' + (+v.imdbEpisode);
+        // else only an id that says season AND episode after the show (tmdb:1399:1:2); one that gives a single number
+        // (kitsu:ID:30) would guess the season, and a wrong episode is worse than an add-on not asked
+        else if (tt && id.split(':').length - root.split(':').length === 2){
+          var tail = /:(\d+):(\d+)$/.exec(id);
+          var se = v && v.season != null && v.episode != null ? [v.season, v.episode] : tail ? [tail[1], tail[2]] : [];
+          if (se.length === 2 && +se[1] > 0) out = tt + ':' + (+se[0]) + ':' + (+se[1]);
+        }
+      }
+      imdbAliasCache[ck] = out;
+      return out;
+    }).catch(function(){ return ''; });
+  }
+  /** The id add-on manifest `m` is asked for this title with: its own id when the add-on serves it, else the IMDb form
+      when the add-on serves that, else null (not asked). The catalog's own add-on (`origin`) is always asked with `id`. */
+  function streamAskId(m, type, id, origin){
+    if (origin || canStream(m, type, id)) return Promise.resolve(id);
+    if (/^tt\d/.test(String(id || ''))) return Promise.resolve(null);
+    return imdbAlias(type, id).then(function(alt){ return alt && alt !== id && canStream(m, type, alt) ? alt : null; });
+  }
   function canSubs(m, type, id){ return supports(m, 'subtitles', type, id); }
   // ---------- stream badges (Elite "fusion" pack — the default set) ----------
   // Matched against the stream's raw name+title text; first hit per group wins,
@@ -11199,6 +11306,7 @@
   }
   function updateStreamFilters(){
     var bar = $id('streamFilters'), list = $id('streamList');
+    sfApply();                                     // rows that just came in meet the filters at once (issue #23)
     // one chip an add-on: the block of the remembered row (#streamLast, issue #20) carries its add-on's name too
     var names = [];
     Array.prototype.forEach.call(list.querySelectorAll('.streamsec'), function(b){
@@ -11206,7 +11314,10 @@
       var n = b.getAttribute('data-an') || 'Add-on';
       if (names.indexOf(n) < 0) names.push(n);
     });
-    if (names.length < 2){ bar.style.display = 'none'; bar.innerHTML = ''; return; }
+    var rows = list.querySelectorAll('.streamsec .stream:not(.skel)').length;
+    // a short list keeps the bar while the filters hide any of it: the way back to those rows never goes
+    if (names.length < 2 && rows < SF_MIN_ROWS && !sfOpen && !sfHiddenCount()){ bar.style.display = 'none'; bar.innerHTML = ''; sfPanelRender(); return; }
+    var ae = document.activeElement, keepK = (ae && bar.contains(ae)) ? ae.getAttribute('data-k') : null;
     bar.style.display = '';
     bar.innerHTML = '';
     function chip(label, on, fn){
@@ -11220,11 +11331,228 @@
     var rf = chip('', false, function(){ if (lastStreamsReq) openStreams(lastStreamsReq.type, lastStreamsReq.id, lastStreamsReq.title, ctx.startOver); });
     rf.className += ' chip-ico'; rf.setAttribute('aria-label', 'Ask the add-ons again'); rf.title = 'Ask the add-ons again';
     rf.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
+    rf.setAttribute('data-k', 'refresh');
+    // Filters (issue #23): quality, type, size, codecs, source, HDR, languages… each from this title's own rows
+    var nOn = sfActiveCount();
+    var fc = chip('Filters' + (nOn ? ' · ' + nOn : ''), sfOpen, function(){ sfOpen = !sfOpen; updateStreamFilters(); });
+    fc.className += ' sf-chip'; fc.setAttribute('data-k', 'filters'); fc.setAttribute('aria-expanded', sfOpen ? 'true' : 'false');
+    fc.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>');
+    var hid = sfHiddenCount();
+    if (hid){
+      var hs = document.createElement('span'); hs.className = 'sf-hid'; hs.textContent = hid + ' hidden';
+      bar.appendChild(hs);
+    }
     var cur = list.getAttribute('data-filter') || '';
-    chip('All', !cur, function(){ list.setAttribute('data-filter', ''); applyStreamFilter(); });
-    names.forEach(function(an){
-      chip(an, cur === an, function(){ list.setAttribute('data-filter', an); applyStreamFilter(); });
+    if (names.length >= 2){
+      chip('All', !cur, function(){ list.setAttribute('data-filter', ''); applyStreamFilter(); }).setAttribute('data-k', 'all');
+      names.forEach(function(an){
+        chip(an, cur === an, function(){ list.setAttribute('data-filter', an); applyStreamFilter(); }).setAttribute('data-k', 'an:' + an);
+      });
+    }
+    if (keepK){ var kf = bar.querySelector('[data-k="' + keepK.replace(/["\\]/g, '\\$&') + '"]'); if (kf) try { kf.focus({ preventScroll: true }); } catch(e){ kf.focus(); } }
+    sfPanelRender();
+  }
+
+  // ---------- stream filters (issue #23) ----------
+  // Every row is read once for what its name, description and file say (the same words the card's own marks come from),
+  // and each category offers only the values this title's rows have, with how many rows have each. What is switched off
+  // is a setting, so it holds on every title and follows the profile ("never CAM", "no AV1 on this TV"); a value no row
+  // has never hides anything. The "Last played" row stays whatever the filters say: it is the person's own pick.
+  var SF_MIN_ROWS = 4;      // fewer rows than this and one add-on: nothing to narrow, no Filters chip
+  var SF_CATS = [
+    ['res', 'Quality', ['4K', '1080p', '720p', 'SD', 'Unknown']],
+    ['type', 'Stream type', ['Instant (debrid)', 'Debrid, not ready', 'Torrent (P2P)', 'Direct link', 'Other']],
+    ['size', 'File size', ['Under 2 GB', '2–5 GB', '5–10 GB', '10–20 GB', '20–50 GB', '50 GB +', 'Unknown']],
+    ['vcodec', 'Video codec', ['HEVC (H.265)', 'AVC (H.264)', 'AV1', 'VP9', 'Unknown']],
+    ['hdr', 'HDR', ['Dolby Vision', 'HDR10+', 'HDR10', 'HDR', 'SDR or unmarked']],
+    ['audio', 'Audio', ['Atmos', 'TrueHD', 'DTS-HD / DTS:X', 'DTS', 'DD+ (E-AC-3)', 'DD (AC-3)', 'AAC', 'FLAC', 'Opus', 'Unknown']],
+    ['ch', 'Channels', ['7.1', '5.1', '2.0', 'Unknown']],
+    ['src', 'Rip type', ['BDRemux', 'Remux', 'BluRay', 'BDRip', 'WEB-DL', 'WEBRip', 'WEB', 'HDTV', 'DVDRip', 'CAM', 'Unknown']],
+    ['lang', 'Languages', null],
+    ['subs', 'Subtitles', ['Subtitles', 'Hardcoded', 'Not said']],
+    ['box', 'Container', ['MKV', 'MP4', 'AVI', 'TS', 'WEBM', 'HLS', 'Unknown']],
+    ['group', 'Release group', null]
+  ];
+  var SF_SEEDS = [0, 5, 20, 100];
+  var sfOpen = false;
+  function sfPrefs(){
+    var v = getPrefs().streamFilt;
+    return (v && typeof v === 'object') ? { off: (v.off && typeof v.off === 'object') ? v.off : {}, seeds: +v.seeds || 0 } : { off: {}, seeds: 0 };
+  }
+  function sfSave(st){
+    var off = {}, k;
+    for (k in st.off) if (st.off[k] && st.off[k].length) off[k] = st.off[k];
+    var pr = getPrefs();
+    if (!Object.keys(off).length && !st.seeds) delete pr.streamFilt; else pr.streamFilt = { off: off, seeds: st.seeds || 0 };
+    writePrefs(pr);
+  }
+  function sfSizeGb(f, s){
+    var bh = (s && s.behaviorHints) || {};
+    if (bh.videoSize > 0) return bh.videoSize / 1073741824;
+    var m = /([\d.]+)\s*(T|G|M)/i.exec(String(f.size || ''));
+    if (!m) return -1;
+    var n = parseFloat(m[1]), u = m[2].toUpperCase();
+    return u === 'T' ? n * 1024 : u === 'M' ? n / 1024 : n;
+  }
+  /** What one row is, category by category: { res:['1080p'], audio:['DD+ (E-AC-3)','Atmos'], …, seeds: n or -1 }. */
+  function sfFacets(card){
+    if (card.__fx) return card.__fx;
+    var s = card.__s || {}, text = s.title || s.description || '', file = rowFileName(s);
+    var all = (s.name || '') + '\n' + text + '\n' + file, url = String(s.url || ''), fx = {}, m;
+    var p = plateFor(all);
+    fx.res = [p ? (p.r === '4K' || p.r === 'SD' ? p.r : p.r + 'p') : 'Unknown'];
+    var ds = debridState(s);
+    fx.type = [ds === 'ready' ? 'Instant (debrid)' : ds === 'wait' ? 'Debrid, not ready' : s.infoHash ? 'Torrent (P2P)'
+      : (ds === '' && /^https?:\/\//i.test(url)) ? 'Direct link' : 'Other'];
+    var f = streamFacts(s, text, []), gb = sfSizeGb(f, s);
+    fx.size = [gb < 0 ? 'Unknown' : gb < 2 ? 'Under 2 GB' : gb < 5 ? '2–5 GB' : gb < 10 ? '5–10 GB' : gb < 20 ? '10–20 GB' : gb < 50 ? '20–50 GB' : '50 GB +'];
+    fx.vcodec = [/(^|[^a-z0-9])av1(?![a-z0-9])/i.test(all) ? 'AV1' : /\b(hevc|h[\s._-]?265|x265)\b/i.test(all) ? 'HEVC (H.265)'
+      : /\b(avc|h[\s._-]?264|x264)\b/i.test(all) ? 'AVC (H.264)' : /\bvp9\b/i.test(all) ? 'VP9' : 'Unknown'];
+    var hdr = [];
+    if (/\b(dv|dovi|dolby[\s._-]?vision)\b/i.test(all)) hdr.push('Dolby Vision');
+    if (/hdr10(\+|plus)/i.test(all)) hdr.push('HDR10+');
+    else if (/\bhdr10\b/i.test(all)) hdr.push('HDR10');
+    else if (/\bhdr\b/i.test(all)) hdr.push('HDR');
+    fx.hdr = hdr.length ? hdr : ['SDR or unmarked'];
+    var au = [];
+    if (/atmos/i.test(all)) au.push('Atmos');
+    if (/true[\s._-]?hd/i.test(all)) au.push('TrueHD');
+    if (/dts[\s._-]?(hd|ma|x)\b|dts[\s._-]?hd[\s._-]?ma|dts:x/i.test(all)) au.push('DTS-HD / DTS:X');
+    else if (/(^|[^a-z0-9])dts(?![a-z])/i.test(all)) au.push('DTS');
+    if (/(^|[^a-z0-9])(ddp|dd\+|e-?ac-?3|eac3)/i.test(all)) au.push('DD+ (E-AC-3)');
+    else if (/(^|[^a-z0-9])(dd|ac-?3)(?=[\s._-]?\d\.\d|[^a-z0-9]|$)|dolby[\s._-]?digital/i.test(all)) au.push('DD (AC-3)');
+    if (/(^|[^a-z0-9])aac(?![a-z])/i.test(all)) au.push('AAC');
+    if (/(^|[^a-z0-9])flac(?![a-z])/i.test(all)) au.push('FLAC');
+    if (/(^|[^a-z0-9])opus(?![a-z])/i.test(all)) au.push('Opus');
+    fx.audio = au.length ? au : ['Unknown'];
+    fx.ch = [/(^|[^0-9])7[\s._]1(?![0-9])/.test(all) ? '7.1' : /(^|[^0-9])5[\s._]1(?![0-9])/.test(all) ? '5.1'
+      : /(^|[^0-9])2[\s._]0(?![0-9])|\bstereo\b/i.test(all) ? '2.0' : 'Unknown'];
+    var rt = relTags(all)[0];
+    fx.src = [rt && !/^(AV1|HEVC|AVC)$/.test(rt) ? rt : 'Unknown'];
+    var lg = streamLangList(all, 12);
+    fx.lang = lg.length ? lg : ['Unknown'];
+    fx.subs = [/\b(hc[\s._-]?subs?|hardsubs?|hard[\s._-]?coded)\b/i.test(all) ? 'Hardcoded'
+      : /\b(e?subs?|subtitles?|multi[\s._-]?subs?)\b/i.test(all) ? 'Subtitles' : 'Not said'];
+    var ext = (m = /\.(mkv|mp4|avi|ts|m2ts|webm)(?=$|[?#\s])/i.exec(file || url)) ? m[1].toUpperCase().replace('M2TS', 'TS') : '';
+    fx.box = [ext || (/\.m3u8(?=$|[?#])/i.test(url) ? 'HLS' : 'Unknown')];
+    var g = /-([A-Za-z0-9]{2,20})(?:\[[^\]]*\])?(?:\.(?:mkv|mp4|avi|ts|m2ts|webm))?$/.exec(String(file).trim());
+    fx.group = [g && !/^(dl|rip|hd|sd|\d+p)$/i.test(g[1]) ? g[1] : /\byts\b/i.test(all) ? 'YTS' : 'Unknown'];
+    fx.seeds = f.seeds != null && f.seeds !== '' ? (parseInt(f.seeds, 10) || 0) : -1;
+    card.__fx = fx;
+    return fx;
+  }
+  /** The rows the filters may hide: every played row but the remembered one. */
+  function sfCards(){
+    var list = $id('streamList'); if (!list) return [];
+    return Array.prototype.filter.call(list.querySelectorAll('.streamsec:not(.s-lastsec) .stream:not(.skel)'), function(c){ return !!c.__s; });
+  }
+  function sfPasses(fx, st){
+    for (var i = 0; i < SF_CATS.length; i++){
+      var k = SF_CATS[i][0], off = st.off[k];
+      if (!off || !off.length) continue;
+      var vs = fx[k], ok = false;
+      for (var j = 0; j < vs.length; j++) if (off.indexOf(vs[j]) < 0){ ok = true; break; }
+      if (!ok) return false;
+    }
+    // seeds say something only for a torrent that has to be fetched: an instant debrid row's "0" is no measure
+    if (st.seeds && fx.seeds >= 0 && fx.type[0] !== 'Instant (debrid)' && fx.seeds < st.seeds) return false;
+    return true;
+  }
+  /** How many categories and the seed floor narrow the list right now, counting only values this title's rows have. */
+  function sfActiveCount(){
+    var st = sfPrefs(), cards = sfCards(), n = 0;
+    SF_CATS.forEach(function(c){
+      var off = st.off[c[0]]; if (!off || !off.length) return;
+      if (cards.some(function(cd){ return sfFacets(cd)[c[0]].some(function(v){ return off.indexOf(v) >= 0; }); })) n++;
     });
+    return n + (st.seeds ? 1 : 0);
+  }
+  function sfHiddenCount(){ return $id('streamList') ? $id('streamList').querySelectorAll('.streamsec:not(.s-lastsec) .stream.sf-out').length : 0; }
+  /** Hide (never rebuild) what the filters leave out; a heading with nothing left under it goes too. */
+  function sfApply(){
+    var list = $id('streamList'); if (!list) return;
+    var st = sfPrefs();
+    // nothing switched off (the usual case): no row is read at all, only what an earlier choice hid comes back
+    if (!st.seeds && !Object.keys(st.off).some(function(k){ return st.off[k] && st.off[k].length; })){
+      Array.prototype.forEach.call(list.querySelectorAll('.sf-out, .sf-empty'), function(e){ e.classList.remove('sf-out'); e.classList.remove('sf-empty'); });
+      Array.prototype.forEach.call(list.querySelectorAll('.sgrp[style]'), function(g){ g.style.display = ''; g.style.removeProperty('contain-intrinsic-size'); });
+      return;
+    }
+    sfCards().forEach(function(c){ c.classList.toggle('sf-out', !sfPasses(sfFacets(c), st)); });
+    // the remembered row may have been hidden in its add-on's block before it moved to the head of the list (usualSet)
+    Array.prototype.forEach.call(list.querySelectorAll('.s-lastsec .sf-out'), function(c){ c.classList.remove('sf-out'); });
+    Array.prototype.forEach.call(list.querySelectorAll('.streamsec:not(.s-lastsec)'), function(b){
+      var any = b.querySelector('.stream:not(.skel):not(.sf-out), .slink, .s-wait, .skel');
+      b.classList.toggle('sf-empty', !any && !!b.querySelector('.stream.sf-out'));
+    });
+    // a TV paints the rows in groups of 20 sized ahead of time (.sgrp): a group's size follows the rows it still shows
+    if (CV_OK && list.__sch) Array.prototype.forEach.call(list.querySelectorAll('.sgrp'), function(g){
+      var n = g.querySelectorAll('.stream:not(.sf-out)').length;
+      g.style.display = n ? '' : 'none';
+      if (n) g.style.setProperty('contain-intrinsic-size', '1200px ' + (list.__sch * n + 10 * Math.max(0, n - 1)) + 'px');
+    });
+  }
+  function sfPanelRender(){
+    var pane = $id('sfPanel'); if (!pane) return;
+    if (!sfOpen){ pane.style.display = 'none'; pane.innerHTML = ''; return; }
+    var ae = document.activeElement, keep = (ae && pane.contains(ae)) ? ae.getAttribute('data-k') : null;
+    var st = sfPrefs(), cards = sfCards();
+    pane.innerHTML = ''; pane.style.display = '';
+    function chip(parent, k, label, on, fn, count){
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'chip focusable' + (on ? ' on' : '');
+      b.setAttribute('data-k', k); b.textContent = label; b.onclick = fn;
+      if (count != null){ var sm = document.createElement('small'); sm.textContent = count; b.appendChild(sm); }
+      if (on != null) b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      parent.appendChild(b); return b;
+    }
+    function change(fn){ var s2 = sfPrefs(); fn(s2); sfSave(s2); applyStreamFilter(); }
+    var shown = 0;
+    SF_CATS.forEach(function(c){
+      var key = c[0], counts = {}, order = [];
+      cards.forEach(function(cd){ sfFacets(cd)[key].forEach(function(v){ if (!counts[v]){ counts[v] = 0; order.push(v); } counts[v]++; }); });
+      var vals = c[2] ? c[2].filter(function(v){ return counts[v]; }) : order.slice().sort(function(a, b){
+        return (a === 'Unknown') - (b === 'Unknown') || counts[b] - counts[a] || (a < b ? -1 : 1);
+      });
+      if (c[2]) order.forEach(function(v){ if (vals.indexOf(v) < 0) vals.push(v); });
+      var off = st.off[key] || [];
+      // one value for every row: nothing to choose between — unless that value is switched off, so it can come back
+      if (vals.length < 2 && !vals.some(function(v){ return off.indexOf(v) >= 0; })) return;
+      if (key === 'group' && vals.length > 24) vals = vals.slice(0, 24);
+      shown++;
+      var box = document.createElement('div'); box.className = 'sf-cat'; pane.appendChild(box);
+      var head = document.createElement('div'); head.className = 'sf-head'; box.appendChild(head);
+      var hb = document.createElement('b'); hb.textContent = c[1]; head.appendChild(hb);
+      chip(head, key + ':all', 'All', null, function(){ change(function(s2){ delete s2.off[key]; }); });
+      chip(head, key + ':none', 'None', null, function(){ change(function(s2){ s2.off[key] = vals.slice(); }); });
+      var opts = document.createElement('div'); opts.className = 'sf-opts'; box.appendChild(opts);
+      vals.forEach(function(v){
+        var on = off.indexOf(v) < 0;
+        chip(opts, key + '=' + v, v, on, function(){
+          change(function(s2){
+            var o = (s2.off[key] || []).slice(), ix = o.indexOf(v);
+            if (ix >= 0) o.splice(ix, 1); else o.push(v);
+            s2.off[key] = o;
+          });
+        }, counts[v]);
+      });
+    });
+    if (cards.some(function(cd){ return sfFacets(cd).seeds >= 0 && sfFacets(cd).type[0] !== 'Instant (debrid)'; })){
+      shown++;
+      var sb = document.createElement('div'); sb.className = 'sf-cat'; pane.appendChild(sb);
+      var sh = document.createElement('div'); sh.className = 'sf-head'; sb.appendChild(sh);
+      var shb = document.createElement('b'); shb.textContent = 'Seeders at least'; sh.appendChild(shb);
+      var so = document.createElement('div'); so.className = 'sf-opts'; sb.appendChild(so);
+      SF_SEEDS.forEach(function(n){
+        chip(so, 'seeds=' + n, n ? n + '+' : 'Any', st.seeds === n, function(){ change(function(s2){ s2.seeds = n; }); });
+      });
+    }
+    var foot = document.createElement('div'); foot.className = 'sf-foot'; pane.appendChild(foot);
+    var fs = document.createElement('span'), hid = sfHiddenCount();
+    fs.textContent = !shown ? 'These rows are all alike: nothing to filter by.'
+      : (hid ? hid + ' of ' + cards.length + ' hidden. Your choices hold on every title.' : 'Showing all ' + cards.length + '. Your choices hold on every title.');
+    foot.appendChild(fs);
+    chip(foot, 'reset', 'Show all', null, function(){ change(function(s2){ s2.off = {}; s2.seeds = 0; }); });
+    if (keep){ var f = pane.querySelector('[data-k="' + keep.replace(/["\\]/g, '\\$&') + '"]'); if (f) try { f.focus({ preventScroll: true }); } catch(e){ f.focus(); } }
   }
   function applyStreamFilter(){
     var list = $id('streamList');
@@ -11232,11 +11560,12 @@
     Array.prototype.forEach.call(list.querySelectorAll('.streamsec'), function(b){
       b.style.display = (!cur || b.getAttribute('data-an') === cur) ? '' : 'none';
     });
+    sfApply();
     // "Others" stands only between the remembered row and rows that show
     var last = $id('streamLast'), rest = $id('streamRest');
     if (rest){
       var others = Array.prototype.some.call(list.querySelectorAll('.streamsec:not(.s-lastsec)'), function(b){
-        return b.style.display !== 'none' && !!b.querySelector('.stream:not(.skel), .slink, .s-wait');
+        return b.style.display !== 'none' && !!b.querySelector('.stream:not(.skel):not(.sf-out), .slink, .s-wait');
       });
       rest.style.display = (last && last.style.display !== 'none' && others) ? '' : 'none';
     }
@@ -11461,6 +11790,7 @@
     autoRun = 0;                                   // a list on screen means a person is choosing
     renderStreamResume(type, id);
     var fb = $id('streamFilters'); fb.style.display = 'none'; fb.innerHTML = '';
+    sfOpen = false; sfPanelRender();               // the panel closes with the old title; what it switched off holds
     var list = document.getElementById('streamList');
     list.setAttribute('data-filter', '');
     list.__sch = 0; list.style.removeProperty('--sgh');      // a design may have changed since: measured again
@@ -11528,7 +11858,7 @@
     function rowsInOrder(){
       var out = [];
       Array.prototype.forEach.call(list.querySelectorAll('.streamsec:not(.s-lastsec)'), function(b){
-        var rs = Array.prototype.slice.call(b.querySelectorAll('.stream:not(.skel)'));
+        var rs = Array.prototype.slice.call(b.querySelectorAll('.stream:not(.skel):not(.sf-out)'));   // a row the filters hide is never picked for the person (issue #23)
         if (usual.card && b === usual.home) rs.splice(Math.min(Math.max(usual.idx, 0), rs.length), 0, usual.card);
         out = out.concat(rs);
       });
@@ -11678,25 +12008,31 @@
       // an add-on that will be asked shows skeleton rows until it answers
       // (named to avoid shadowing the outer `pending` counter that done() uses)
       var boxPending = false, known = false, declares = false, waitName = null;   // waitName: this add-on, while it is being asked
+      var isOrigin = !!(origin && a.url === origin.url), askId = id, man = null;
       getManifest(a.url).then(function(m){
-        known = true; declares = canStream(m, type, id);
-        // the origin add-on is always asked; others only when their manifest
-        // says they serve streams for this item's type/id
-        if (!(origin && a.url === origin.url) && !declares) return;
+        man = m;
+        // the origin add-on is always asked; others only when their manifest says they serve streams for this
+        // item's type/id, or for its IMDb form (a title from a catalog with ids of its own: streamAskId)
+        return streamAskId(m, type, id, isOrigin);
+      }).then(function(aid){
+        var m = man;
+        known = true;
+        if (!aid) return;
+        askId = aid; declares = canStream(m, type, askId);
         if (seq !== openSeq) return;
         boxPending = true;
         removeLoading();                       // this add-on's own rows stand in now
         // a catalog-only origin is still asked, but never shows as if it had streams coming — that sat above the real
         // sources. One that streams shows its NAME and a spinner until it answers (it used to be three nameless shimmering
         // rows, so a slow add-on — one takes a minute — was indistinguishable from a stuck page)
-        box.innerHTML = canStream(m, type, id) ? streamWait(a) : '';
-        waitName = canStream(m, type, id) ? ((a && a.name) || 'Add-on') : null;
+        box.innerHTML = declares ? streamWait(a) : '';
+        waitName = declares ? ((a && a.name) || 'Add-on') : null;
         if (waitName){ waiting.push(waitName); waitRender(); if (apMode === 'best') lcAsk(waitName); }
         var slowT = setTimeout(function(){
           var w = boxPending && box.querySelector('.s-wait small');
           if (w) w.textContent = 'Still looking. Some add-ons take up to a minute';
         }, 12000);
-        var u = a.base + '/stream/' + encodeURIComponent(type) + '/' + encodeURIComponent(id) + '.json';
+        var u = a.base + '/stream/' + encodeURIComponent(type) + '/' + encodeURIComponent(askId) + '.json';
         return streamJson(u).then(function(d){
           clearTimeout(slowT);
           if (waitName){ waitDone(waitName); waitName = null; }
@@ -11735,7 +12071,7 @@
           updateStreamFilters();
           // the D-pad lands on the first row (not the topbar's Back button)
           var driving = IS_TV || kbUsed, untouched = lastKeyAt <= openedAt;
-          if (sections === 1 && driving && untouched){ try { cards[0].focus(); } catch(e){} }
+          if (sections === 1 && driving && untouched){ var c0 = cards.filter(function(c){ return !c.classList.contains('sf-out'); })[0]; if (c0) try { c0.focus(); } catch(e){} }   // the first row the filters show
           // a remembered row of this add-on's heads the whole list under its own heading (usualSet): "Last played" for
           // this title's own row, "Same as last time" for one close to it or for the twin of a row picked on another
           // title. If the remote has not moved since the list opened, it takes the focus
@@ -11871,7 +12207,7 @@
   function apFloorOk(s, ap){ var r = streamRank(s); return !ap.min || !r || r >= ap.min; }
   function bestStreamRows(list){
     var ap = apPrefs();
-    var rows = Array.prototype.slice.call(list.querySelectorAll('.stream:not(.skel)')).filter(function(r){ return r.__s && !debridHeld(r.__s) && apFloorOk(r.__s, ap); });
+    var rows = Array.prototype.slice.call(list.querySelectorAll('.stream:not(.skel):not(.sf-out)')).filter(function(r){ return r.__s && !debridHeld(r.__s) && apFloorOk(r.__s, ap); });
     return bestRank(rows, function(r){ return r.__s; });
   }
   // ---- Netflix-style play (shelf mode): the best stream that actually starts ----
@@ -18325,7 +18661,10 @@
     return ctx.addon || null;
   }
   function epStreams(a, type, id){
-    return streamJson(a.base + '/stream/' + encodeURIComponent(type) + '/' + encodeURIComponent(id) + '.json')
+    // an add-on that knows only IMDb ids is asked for the episode in that form (streamAskId)
+    var isOrigin = !!(ctx.addon && ctx.addon.url === a.url);
+    return getManifest(a.url).then(function(m){ return streamAskId(m, type, id, isOrigin); }, function(){ return id; })
+      .then(function(aid){ return streamJson(a.base + '/stream/' + encodeURIComponent(type) + '/' + encodeURIComponent(aid || id) + '.json'); })
       .then(function(d){ return (d.streams||[]).filter(function(x){ return x.url; }); });
   }
   /** Ask `a` for the episode's streams; with none, ask the origin add-on too. When the last pick named
@@ -18347,8 +18686,8 @@
       var asked = cands.map(function(c){ return c.url; });
       var others = activeAddons().filter(function(o){ return asked.indexOf(o.url) < 0; }).slice(0, 8);
       var hits = await Promise.all(others.map(function(o){
-        var ask = getManifest(o.url).then(function(m){
-          if (!canStream(m, type, id)) return null;
+        var ask = getManifest(o.url).then(function(m){ return streamAskId(m, type, id, false); }).then(function(aid){
+          if (!aid) return null;
           return epStreams(o, type, id).then(function(streams){
             for (var k = 0; k < streams.length; k++)
               if (releaseKey(rowFileName(streams[k])) === pf.file) return { addon: o, streams: streams, pick: streams[k], moved: true };
@@ -19305,7 +19644,7 @@
   function stallCandidates(cur){
     var out = [];
     if (!lastStreamsReq || lastStreamsReq.id !== cur.id) return out;
-    var rows = document.querySelectorAll('#streamList .stream:not(.skel)');
+    var rows = document.querySelectorAll('#streamList .stream:not(.skel):not(.sf-out)');
     for (var i = 0; i < rows.length; i++) if (rows[i].__s) out.push({ s: rows[i].__s, a: rows[i].__a });
     return out;
   }
@@ -19318,8 +19657,9 @@
     await Promise.all(order.map(async function(a){
       try {
         var m = await getManifest(a.url);
-        if (!(origin && a.url === origin.url) && !canStream(m, type, id)) return;
-        var d = await streamJson(a.base + '/stream/' + encodeURIComponent(type) + '/' + encodeURIComponent(id) + '.json');
+        var aid = await streamAskId(m, type, id, !!(origin && a.url === origin.url));
+        if (!aid) return;
+        var d = await streamJson(a.base + '/stream/' + encodeURIComponent(type) + '/' + encodeURIComponent(aid) + '.json');
         streamsForList((d.streams || []).filter(function(s){ return s.url; })).forEach(function(s){ out.push({ s: s, a: a }); });
       } catch(e){}
     }));
@@ -19602,6 +19942,79 @@
     }
   }
   var REACTIONS = ['👍','😂','❤️','😮','🔥'];
+  // the picker behind the bar's sixth pill (issue #22): send any of these, or put them on the bar in place of the five.
+  // Unicode 13 at the newest, so an older TV draws every one; each fits the relay's 8 UTF-16 units.
+  var REACT_MORE = ['👍','👎','👏','🙌','🙏','💪','🤝','👀','😂','🤣','😅','😊','😍','🥰','😘','😎',
+    '🤩','🥳','😮','😱','😳','🤯','😬','🤔','🙄','😏','😴','🥱','😢','😭','😡','🤬','🤮','💀','🤡','👻',
+    '❤️','💔','🔥','✨','💯','🎉','🍿','⚽','🏆','⭐','💤','🙈'];
+  var reactMore = false, reactEdit = -1;   // picker open; the bar slot being filled (-1: picks are sent, not kept)
+  /** One emoji, short enough for the relay, no letters or spaces: what a slot or a typed pick may hold. */
+  function reactValid(e){
+    e = String(e || '');
+    if (!e || e.length > 8 || /[\s\x00-\x7f]/.test(e)) return false;
+    try { return new RegExp('^(?:\\p{Extended_Pictographic}|\\p{Emoji_Component}|\\uFE0F|\\u200D)+$', 'u').test(e); }
+    catch(err){ return true; }   // an engine without property escapes keeps the length and no-ASCII checks
+  }
+  /** The five on the bar: the person's own (a setting, so it follows the profile), else the stock five. */
+  function partyReacts(){
+    var r = getPrefs().reacts;
+    if (r && r.length === 5 && r.every(reactValid)) return r.slice();
+    return REACTIONS.slice();
+  }
+  function reactPick(e){
+    if (reactEdit < 0){ sendReaction(e); return; }
+    var b = partyReacts(); b[reactEdit] = e; notePref('reacts', b);
+    reactEdit = (reactEdit + 1) % 5;   // straight on to the next slot, so five picks fill the bar
+    partyReactRender();
+  }
+  function partyReactRender(){
+    var re = $id('pcReact'); if (!re) return;
+    var ae = document.activeElement, keep = (ae && re.contains(ae)) ? ae.getAttribute('data-k') : null;
+    re.innerHTML = '';
+    function btn(parent, k, cls, text, fn){
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'focusable' + (cls ? ' ' + cls : '');
+      b.setAttribute('data-k', k); if (text) b.textContent = text; b.onclick = fn; parent.appendChild(b); return b;
+    }
+    var row = document.createElement('div'); row.className = 'pc-react-row'; re.appendChild(row);
+    partyReacts().forEach(function(e, i){
+      var b = btn(row, 's' + i, reactEdit === i ? 'on' : '', e, function(){
+        if (reactEdit >= 0){ reactEdit = i; partyReactRender(); } else sendReaction(e);
+      });
+      if (reactEdit >= 0) b.setAttribute('aria-label', 'Slot ' + (i + 1) + ': ' + e);
+    });
+    var more = btn(row, 'more', 'pc-more', '', function(){ reactMore = !reactMore; reactEdit = -1; partyReactRender(); });
+    more.innerHTML = reactMore
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+    more.title = reactMore ? 'Close the emoji' : 'More reactions'; more.setAttribute('aria-label', more.title);
+    if (reactMore){
+      var pane = document.createElement('div'); pane.className = 'pc-emoji'; re.appendChild(pane);
+      var head = document.createElement('div'); head.className = 'pc-emoji-head'; pane.appendChild(head);
+      var p = document.createElement('p');
+      p.textContent = reactEdit >= 0 ? 'Choose a slot on the bar, then the emoji to put there.' : 'Send any of these.';
+      head.appendChild(p);
+      btn(head, 'edit', 'chip', reactEdit >= 0 ? 'Done' : 'Edit bar', function(){ reactEdit = reactEdit >= 0 ? -1 : 0; partyReactRender(); });
+      if (reactEdit >= 0) btn(head, 'reset', 'chip', 'Reset', function(){
+        var pr = getPrefs(); delete pr.reacts; writePrefs(pr); reactEdit = 0; partyReactRender();
+      });
+      var grid = document.createElement('div'); grid.className = 'pc-emoji-grid'; pane.appendChild(grid);
+      REACT_MORE.forEach(function(e, i){ btn(grid, 'g' + i, '', e, function(){ reactPick(e); }); });
+      // a keyboard (phone, computer) can bring any emoji at all; a remote has the grid
+      if (!IS_TV){
+        var tr = document.createElement('div'); tr.className = 'pc-emoji-type'; pane.appendChild(tr);
+        var inp = document.createElement('input'); inp.className = 'focusable field'; inp.type = 'text'; inp.maxLength = 8;
+        inp.placeholder = 'Or type any emoji'; inp.autocomplete = 'off'; inp.setAttribute('data-k', 'type'); tr.appendChild(inp);
+        var use = function(){
+          var v = inp.value.trim();
+          if (!reactValid(v)){ setStatus('That is not a single emoji.', 'err', 4000); return; }
+          inp.value = ''; reactPick(v);
+        };
+        inp.onkeydown = function(ev){ if (ev.keyCode === 13){ ev.preventDefault(); ev.stopPropagation(); use(); } };
+        btn(tr, 'use', 'btn', reactEdit >= 0 ? 'Put on bar' : 'Send', use);
+      }
+    }
+    if (keep){ var f = re.querySelector('[data-k="' + keep + '"]'); if (f) try { f.focus({ preventScroll: true }); } catch(e){ f.focus(); } }
+  }
   var lastReactAt = 0;
   function sendReaction(e){
     if (!party || party.ws.readyState !== 1) return;
@@ -20136,15 +20549,7 @@
     var seats = $id('pcSeats');
     seats.textContent = party.v2 ? (party.members.length || 1) + ' of 25 seats' : '';
     partyAskRender(); partyMembersRender(); partyChatRender(); partyActsRender();
-    var re = $id('pcReact');
-    if (!re.childNodes.length){
-      REACTIONS.forEach(function(e){
-        var b = document.createElement('button');
-        b.className = 'focusable'; b.textContent = e;
-        b.onclick = function(){ sendReaction(e); };
-        re.appendChild(b);
-      });
-    }
+    if (!$id('pcReact').childNodes.length) partyReactRender();
   }
   function partyCardToggle(force){
     var card = $id('partyCard'); if (!card) return;
@@ -20155,7 +20560,11 @@
       var log = $id('pcChat'); if (log) log.scrollTop = log.scrollHeight;
       if (IS_TV || kbUsed){ var f0 = card.querySelector(party.ask ? '#pcAskYes' : '.focusable'); if (f0) f0.focus(); }
     }
-    else card.classList.remove('open');
+    else {
+      card.classList.remove('open');
+      // the picker closes with the card, and the bar is drawn afresh next time (a synced change to it included)
+      reactMore = false; reactEdit = -1; var re = $id('pcReact'); if (re) re.innerHTML = '';
+    }
     partyDockApply();
   }
   function partyCardOpen(){ var c = $id('partyCard'); return !!(c && c.classList.contains('open')); }
