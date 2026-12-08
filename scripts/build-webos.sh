@@ -7,10 +7,13 @@ cd "$(dirname "$0")/.."
 SDK="${WEBOS_SDK:-$HOME/.local/opt/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot}"
 [ -e "$SDK/bin/arm-webos-linux-gnueabi-gcc" ] || { echo "webOS toolchain not found at $SDK" >&2; exit 2; }
 
-# The toolchain's own programs need glibc 2.36, so they run in a small container.
-docker rm -f webos-cc >/dev/null 2>&1 || true
-docker run -d --name webos-cc --memory=1200m -u "$(id -u):$(id -g)" -v "$HOME:$HOME" -v /tmp:/tmp debian:bookworm-slim sleep 3600 >/dev/null
-trap 'docker rm -f webos-cc >/dev/null 2>&1' EXIT
+# The toolchain's own programs need glibc 2.36, so they run in a small container — unless WEBOS_DIRECT is set
+# (a computer whose own glibc is new enough, as the GitHub runner in .github/workflows/build-webos.yml).
+if [ -z "$WEBOS_DIRECT" ]; then
+  docker rm -f webos-cc >/dev/null 2>&1 || true
+  docker run -d --name webos-cc --memory=1200m -u "$(id -u):$(id -g)" -v "$HOME:$HOME" -v /tmp:/tmp debian:bookworm-slim sleep 3600 >/dev/null
+  trap 'docker rm -f webos-cc >/dev/null 2>&1' EXIT
+fi
 
 # The program carries source paths in its error messages: they are written as /cargo and /src, not as this
 # computer's folders (the same flags as .cargo/config.toml, which this setting replaces for the TV build).

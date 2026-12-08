@@ -2,4 +2,6 @@
 # The webOS cross gcc, run inside the build container: its host programs need
 # glibc 2.36 and this computer may be older. scripts/build-webos.sh starts it.
 SDK="${WEBOS_SDK:-$HOME/.local/opt/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot}"
+# WEBOS_DIRECT=1: this computer's glibc is new enough (a CI runner): the toolchain runs here, no container
+[ -n "$WEBOS_DIRECT" ] && exec "$SDK/bin/arm-webos-linux-gnueabi-gcc" "$@"
 exec docker exec -i -w "$PWD" webos-cc "$SDK/bin/arm-webos-linux-gnueabi-gcc" "$@"
