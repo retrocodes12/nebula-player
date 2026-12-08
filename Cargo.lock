@@ -333,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "nebula-native"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ab_glyph",
  "ab_glyph_rasterizer",
