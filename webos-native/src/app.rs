@@ -34,6 +34,8 @@ pub struct App {
     hover_from: Option<(f32, f32)>,
     /// Its picture's name, as `me.face` was made from it.
     me_pic: String,
+    /// Until when Home says a newer Nebula Beta is out (said once a launch).
+    update_until: Option<f32>,
     /// The schedule look-up for the rail's Guide, while it runs.
     guide_scan: Option<std::sync::mpsc::Receiver<bool>>,
     guide_asked: bool,
@@ -43,7 +45,7 @@ const HOLD_AT_MOST: f32 = 8.0;
 
 impl App {
     pub fn new(sv: Services, home: Home) -> App {
-        App { sv, home, stack: Vec::new(), quit: false, reload: false, hold: false, rail: Rail::default(), me: Me::default(), pointer_at: (-1.0, -1.0), hover_from: None, me_pic: String::new(), guide_scan: None, guide_asked: false }
+        App { sv, home, stack: Vec::new(), quit: false, reload: false, hold: false, rail: Rail::default(), me: Me::default(), pointer_at: (-1.0, -1.0), hover_from: None, me_pic: String::new(), guide_scan: None, guide_asked: false, update_until: None }
     }
 
     /// The page under the remote has actions on a held OK (the rail has none).
@@ -304,6 +306,20 @@ impl App {
             }
             self.rail.draw(r, t, self.sv.s, lit, &self.me, RAIL_ZONE);
         }
+        // A newer Nebula Beta in the feed: Home says so for a while, once (About keeps saying it).
+        if let Some(v) = crate::update::newer() {
+            if self.update_until.is_none() && self.stack.is_empty() && !self.hold {
+                self.update_until = Some(self.sv.now + 15.0);
+            }
+            if self.update_until.is_some_and(|until| self.sv.now < until) && self.stack.is_empty() {
+                crate::theme::toast(r, t, self.sv.s, &crate::update::words(&v));
+            }
+        }
+    }
+
+    /// Frames are wanted while the update notice shows.
+    pub fn noticing(&self) -> bool {
+        crate::update::newer().is_some() && self.update_until.is_none_or(|until| self.sv.now < until + 0.1)
     }
 
 

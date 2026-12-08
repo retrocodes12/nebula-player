@@ -66,6 +66,7 @@ mod svg;
 mod vicon;
 mod track;
 mod ui;
+mod update;
 mod who;
 mod who_pics;
 
@@ -163,6 +164,7 @@ fn main() {
     let loader = images::Loader::new(4, agent.clone());
     let (tx, mut rx) = channel();
     boot::start_load(&agent, &opts, tx);
+    update::check(&agent);
 
     let s = win.h as f32 / 1080.0;
     let home = Home::new(win.h as f32, loader.pictures());
@@ -415,7 +417,7 @@ fn main() {
             boot::start_load(&agent, &opts, tx);
             dirty = true;
         }
-        let moving = phases.time(0, || app.update(dt, now as f32));
+        let moving = phases.time(0, || app.update(dt, now as f32)) || app.noticing();
         let changed = phases.time(1, || app.pump(&mut r, &mut text));
         let shot_due = shot.is_some() && if opts.bench { reported } else { now >= opts.shot_after };
         if dirty || changed || moving || hud || bench.wants_frames() || shot_due || shot_now.is_some() {

@@ -199,7 +199,10 @@ impl Settings {
             5 => vec![plain("Your add-ons", format!("{} in use. Add, remove, switch off or reorder them.", sv.addons.len()), "Open", Kind::Addons)],
             _ => vec![
                 plain("Support Nebula", "Every feature stays free for everyone. Supporting keeps the sync server and the site running.".to_string(), "Open", Kind::Support),
-                plain("Nebula Beta", "The native Nebula for this TV: drawn by its graphics chip, without a browser.".to_string(), concat!("Version ", env!("CARGO_PKG_VERSION")), Kind::Info),
+                plain("Nebula Beta", match crate::update::newer() {
+                    Some(v) => crate::update::words(&v),
+                    None => "The native Nebula for this TV: drawn by its graphics chip, without a browser.".to_string(),
+                }, concat!("Version ", env!("CARGO_PKG_VERSION")), Kind::Info),
                 plain("Graphics", crate::gl::string(crate::gl::RENDERER), "", Kind::Info),
                 plain("Screen", format!("Drawn at {} by {}.", sv.w as i32, sv.h as i32), "", Kind::Info),
             ],
