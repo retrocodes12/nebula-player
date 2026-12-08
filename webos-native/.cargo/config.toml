@@ -1,0 +1,10 @@
+# LG webOS TVs: 32-bit ARMv7, soft-float calling convention (the NDK's softfp).
+# -soft-float turns VFP instructions back on in our own code while the calling
+# convention stays soft; -neon keeps to what every webOS chip has.
+[target.armv7-unknown-linux-gnueabi]
+linker = "scripts/webos-cc"
+rustflags = ["-C", "target-cpu=cortex-a9", "-C", "target-feature=-neon,-soft-float"]
+
+[env]
+CC_armv7_unknown_linux_gnueabi = { value = "scripts/webos-cc", relative = true }
+AR_armv7_unknown_linux_gnueabi = { value = "scripts/webos-ar", relative = true }

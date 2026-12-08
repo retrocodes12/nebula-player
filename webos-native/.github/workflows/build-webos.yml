@@ -1,0 +1,68 @@
+name: Build webOS package
+
+# Builds the TV package (scripts/build-webos.sh) on a GitHub runner and keeps it as the run's artifact.
+# The runner's own glibc (Ubuntu 24.04: 2.39) is new enough for the webOS toolchain's programs (2.36),
+# so the script runs them directly (WEBOS_DIRECT=1) instead of in its Debian container. Releasing stays
+# by hand: the package is checked, then published with the feed (nebula-player's mirror-ipk.sh).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipk:
+    runs-on: ubuntu-24.04
+    env:
+      # what built 0.3.0: openlgtv's buildroot-nc4 2026.08 SDK (GCC 16.2.0, a glibc 2.12 sysroot) and rustc 1.95.0
+      SDK_URL: https://github.com/openlgtv/buildroot-nc4/releases/download/2026.08-webos/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz
+      SDK_SHA256: 2230a6351e5cce6fcb9d4fdcb4697335f223995401ef969c81744aaeb14c5344
+      RUST: 1.95.0
+      ARES_CLI: 3.2.6
+      WEBOS_DIRECT: '1'
+      JOBS: '4'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Rust for the TV
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --target armv7-unknown-linux-gnueabi
+          rustup default "$RUST"
+          rustc --version
+
+      - name: The webOS toolchain
+        run: |
+          mkdir -p "$HOME/.local/opt/webos-sdk"
+          curl -fsSL -o /tmp/sdk.tar.gz "$SDK_URL"
+          echo "$SDK_SHA256  /tmp/sdk.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/sdk.tar.gz -C "$HOME/.local/opt/webos-sdk"
+          rm /tmp/sdk.tar.gz
+          SDK="$HOME/.local/opt/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot"
+          "$SDK/relocate-sdk.sh"
+          "$SDK/bin/arm-webos-linux-gnueabi-gcc" --version | head -1
+
+      - name: ares-package
+        run: npm install -g --no-audit --no-fund "@webos-tools/cli@$ARES_CLI"
+
+      - name: Build and package
+        run: scripts/build-webos.sh
+
+      - name: What went in
+        run: |
+          ls -l dist/*.ipk
+          sha256sum dist/*.ipk
+          # the newest glibc the program asks for: a TV has 2.12 at the oldest
+          "$HOME/.local/opt/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot/bin/arm-webos-linux-gnueabi-objdump" -T target/armv7-unknown-linux-gnueabi/release/nebula-native | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -3
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ipk
+          path: dist/*.ipk
+          if-no-files-found: error
