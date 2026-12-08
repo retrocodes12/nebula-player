@@ -67,6 +67,8 @@ fn hints(ch: char) -> &'static [&'static str] {
         0x0D00..=0x0D7F => &["malayalam"],
         0x0D80..=0x0DFF => &["sinhala"],
         0x0E00..=0x0E7F => &["thai"],
+        // emoji (watch-party reactions): the black-and-white Noto Emoji shipped beside the program
+        0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF => &["emoji"],
         0x2E80..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF => &["cjk", "fallback", "gothic", "hei", "ming", "song"],
         _ => &["notosans-regular", "dejavusans.", "roboto-regular", "liberationsans-regular"],
     }
@@ -208,6 +210,21 @@ mod tests {
         assert!(joined.glyphs.len() < 3, "{} glyphs", joined.glyphs.len());
         assert!(joined.width > 0.0 && apart.width > 0.0);
         assert!(fb.raster(font, apart.glyphs[0].gid, 40.0).is_some_and(|b| b.w > 8 && b.data.iter().any(|p| *p > 200)));
+    }
+
+    #[test]
+    fn every_reaction_has_a_picture() {
+        assert_eq!(hints('😂'), ["emoji"]);
+        let mut fb = Fallback::new();
+        let Some(font) = fb.font_for('😂') else { return };
+        assert!(fb.slots[font].0.contains("emoji"));
+        // the party's stock five and the picker's (crate::party) all draw, not as empty boxes
+        for e in crate::party::REACT_MORE.iter().chain(crate::party::REACTIONS.iter()) {
+            let ch = e.chars().next().unwrap();
+            assert!(fb.has(font, ch), "{e} has no glyph");
+            let run = fb.shape(font, e, 40.0);
+            assert!(fb.raster(font, run.glyphs[0].gid, 40.0).is_some_and(|b| b.w > 8 && b.data.iter().any(|p| *p > 200)), "{e} draws nothing");
+        }
     }
 
     #[test]

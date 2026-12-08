@@ -19,6 +19,7 @@ mod own;
 mod panel;
 mod pointer;
 mod quality;
+mod react;
 mod rescue;
 mod ticks;
 
@@ -150,6 +151,8 @@ pub struct PlayerScreen {
     said: (bool, u32),
     /// The Party tool's rows, as of the last frame.
     party_rows: Vec<String>,
+    /// Watch-party reactions: the picker while it is up, and what rises over the picture.
+    react: react::Reacts,
     /// A guest has taken the party's place once (until then nothing of its own is said to the party).
     party_synced: bool,
     segments_rx: Receiver<Segments>,
@@ -251,6 +254,7 @@ impl PlayerScreen {
             jumps: 0,
             said: (false, 0),
             party_rows: Vec::new(),
+            react: Default::default(),
             party_synced: false,
             tracking: tracking::Tracking::new(&play_kind, &play_id, &sv.agent),
             segments_rx,
@@ -441,7 +445,7 @@ impl Screen for PlayerScreen {
         let lines = self.sub_key(sv.now);
         let changed = shown != self.chrome_drawn || lines != self.subs.drawn;
         (self.chrome_drawn, self.subs.drawn) = (shown, lines);
-        shown || changed || rescuing
+        shown || changed || rescuing || self.react.busy(sv.now)
     }
 
     fn pump(&mut self, r: &mut Renderer, _t: &mut Text, _sv: &Services) -> bool {
@@ -474,6 +478,9 @@ impl Screen for PlayerScreen {
 
     fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
         self.paint(r, t, sv);
+        if self.failed.is_none() && self.player.is_ok() && self.panel.is_none() {
+            self.paint_react(r, t, sv);
+        }
     }
 
     fn see_through(&self) -> bool {

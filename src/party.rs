@@ -8,6 +8,30 @@ pub mod ws;
 use serde_json::{json, Value};
 
 pub const SEEK: f64 = 1.5;
+/// The reaction bar's stock five, the web player's (nebula-player#22).
+pub const REACTIONS: [&str; 5] = ["👍", "😂", "❤️", "😮", "🔥"];
+/// The picker behind the bar's sixth pill: the web player's 48, in its order. Each fits the relay's 8 UTF-16 units.
+pub const REACT_MORE: [&str; 48] = [
+    "👍", "👎", "👏", "🙌", "🙏", "💪", "🤝", "👀", "😂", "🤣", "😅", "😊", "😍", "🥰", "😘", "😎",
+    "🤩", "🥳", "😮", "😱", "😳", "🤯", "😬", "🤔", "🙄", "😏", "😴", "🥱", "😢", "😭", "😡", "🤬",
+    "🤮", "💀", "🤡", "👻", "❤️", "💔", "🔥", "✨", "💯", "🎉", "🍿", "⚽", "🏆", "⭐", "💤", "🙈",
+];
+/// Reactions are sent no closer together than this (well inside the relay's budget), as on the web.
+const REACT_GAP_MS: i64 = 600;
+
+/// The five on the bar: the viewer's own (the `reacts` setting, kept with the web player's, so it follows the
+/// profile), else the stock five.
+pub fn bar(prefs: &Value) -> Vec<String> {
+    match prefs.as_array() {
+        Some(a) if a.len() == 5 && a.iter().all(|e| e.as_str().is_some_and(valid)) => a.iter().map(|e| e.as_str().unwrap_or("").to_string()).collect(),
+        _ => REACTIONS.iter().map(|e| e.to_string()).collect(),
+    }
+}
+
+/// One emoji the relay passes: short, no letters, digits, spaces or controls.
+pub fn valid(e: &str) -> bool {
+    !e.is_empty() && e.encode_utf16().count() <= 8 && e.chars().all(|c| !c.is_ascii() && !c.is_whitespace() && !c.is_control())
+}
 pub const HEARTBEAT: f64 = 4.0;
 const FALLBACK: &str = "wss://play.rifflehq.in/party/ws";
 
@@ -67,6 +91,8 @@ pub enum Event {
     Moved(State),
     /// The host switched to another stream (its wire description).
     Stream(Value),
+    /// Someone sent a reaction: the emoji and their name.
+    React(String, String),
     Members(usize),
     Notice(String),
     Ended(String),
@@ -86,6 +112,7 @@ pub struct Party {
     off: i64,
     rtt: i64,
     last_sent: i64,
+    last_react: i64,
     pub over: bool,
 }
 
@@ -97,7 +124,7 @@ impl Party {
         }
         let sock = ws::connect(&server(agent));
         let _ = sock.out.send(json!({ "t": "clock", "c": now_ms() }).to_string());
-        Some(Party { sock, hello: Some(hello), hello_at: now_ms() + 1200, code: String::new(), host: false, count: 1, state: State::default(), stream: None, off: 0, rtt: -1, last_sent: 0, over: false })
+        Some(Party { sock, hello: Some(hello), hello_at: now_ms() + 1200, code: String::new(), host: false, count: 1, state: State::default(), stream: None, off: 0, rtt: -1, last_sent: 0, last_react: 0, over: false })
     }
 
     /// Starts a party around `stream` (its wire description: title, address, subtitles, the title's id).
@@ -142,6 +169,16 @@ impl Party {
             self.stream = Some(stream.clone());
             self.send(json!({ "t": "stream", "stream": stream }));
         }
+    }
+
+    /// Sends a reaction to the others. False when it is not sent: no party yet, not an emoji, or too soon after the last.
+    pub fn react(&mut self, emoji: &str) -> bool {
+        if self.code.is_empty() || self.over || !valid(emoji) || now_ms() - self.last_react < REACT_GAP_MS {
+            return false;
+        }
+        self.last_react = now_ms();
+        self.send(json!({ "t": "react", "emoji": emoji }));
+        true
     }
 
     pub fn leave(&mut self) {
@@ -203,6 +240,11 @@ impl Party {
                 "stream" => {
                     self.stream = Some(m["stream"].clone());
                     out.push(Event::Stream(m["stream"].clone()));
+                }
+                "react" => {
+                    if let Some(e) = m["emoji"].as_str().filter(|e| valid(e)) {
+                        out.push(Event::React(e.to_string(), m["name"].as_str().unwrap_or("").chars().take(40).collect()));
+                    }
                 }
                 "peers" => {
                     self.count = m["count"].as_u64().unwrap_or(self.count as u64) as usize;
@@ -297,5 +339,15 @@ mod tests {
         assert_eq!(State::notice(&s, &paused).as_deref(), Some("Sam paused"));
         let jumped = State { pos: 400.0, at: 11_000, ..s.clone() };
         assert_eq!(State::notice(&s, &jumped).as_deref(), Some("Sam skipped to 6:40"));
+    }
+
+    #[test]
+    fn the_reaction_bar_is_the_viewers_own_or_the_stock_five() {
+        assert_eq!(bar(&Value::Null), REACTIONS.to_vec());
+        let own = json!(["👍", "😂", "🔥", "🦄", "🔥"]);
+        assert_eq!(bar(&own)[3], "🦄");
+        assert_eq!(bar(&json!(["👍", "abc", "🔥", "🔥", "🔥"])), REACTIONS.to_vec());
+        assert!(REACT_MORE.iter().chain(REACTIONS.iter()).all(|e| valid(e)));
+        assert!(!valid("") && !valid("ok") && !valid("👍 👍"));
     }
 }

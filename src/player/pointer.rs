@@ -18,6 +18,8 @@ pub const SKIP: u64 = 8;
 pub const UP_NEXT: u64 = 9;
 pub const INFO: u64 = 10;
 pub const PANEL: u64 = 11;
+/// A place in the reactions picker: `row * 16 + col`.
+pub const REACT: u64 = 12;
 
 /// A spot in 1080p units.
 pub fn spot(s: f32, x: f32, y: f32, w: f32, h: f32, zone: u64, n: usize) {
@@ -41,6 +43,8 @@ impl PlayerScreen {
         let n = point::n(id) as usize;
         let before = (self.focus, self.menu);
         match point::zone(id) {
+            REACT if self.react.picker.is_some() => return self.react_point(n),
+            _ if self.react.picker.is_some() => return false,
             PANEL => return self.panel_point(n),
             TOP => self.focus = Focus::Top(n.min(1)),
             TOOL if n < self.tools().len() => {
@@ -67,6 +71,15 @@ impl PlayerScreen {
         let Some(id) = id else { return Nav::Stay };
         let n = point::n(id) as usize;
         let zone = point::zone(id);
+        // The reactions picker: a click on it is OK there, a click beside it puts it away.
+        if self.react.picker.is_some() {
+            if zone == REACT {
+                self.point_at(id, sv);
+                return self.key(Button::Ok, sv);
+            }
+            self.react.picker = None;
+            return Nav::Stay;
+        }
         // A click beside an open list puts it away first, as Back would.
         if self.menu.is_some() && !matches!(zone, MENU | TOOL) {
             self.menu = None;

@@ -61,6 +61,10 @@ impl PlayerScreen {
     /// A press of the remote: to the open panel, card, list or tool first, else to playback itself.
     pub(super) fn press(&mut self, b: Button, sv: &Services) -> Nav {
         self.chrome_until = sv.now + prefs::controls_hide(&sv.prefs);
+        if self.react.picker.is_some() {
+            self.react_key(b, sv);
+            return Nav::Stay;
+        }
         if self.panel.is_some() {
             self.panel_key(b, sv);
             return Nav::Stay;

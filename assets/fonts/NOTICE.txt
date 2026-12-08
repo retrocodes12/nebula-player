@@ -4,6 +4,8 @@ Fonts in this folder, used to draw titles and subtitles in other scripts:
   Gurmukhi, Hebrew, Kannada, Malayalam, Tamil, Telugu and Thai: copyright the
   Noto Project Authors, under the SIL Open Font License 1.1
   (https://openfontlicense.org; the same text as ../OFL.txt).
+- Noto Emoji (black-and-white emoji, for watch-party reactions): copyright 2013
+  Google LLC, under the SIL Open Font License 1.1 (the same text as ../OFL.txt).
 - DroidSansFallbackFull: copyright The Android Open Source Project, under the
   Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
 

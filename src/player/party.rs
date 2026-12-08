@@ -15,7 +15,7 @@ impl PlayerScreen {
     /// The Party tool's rows.
     pub(super) fn party_rows(&self, sv: &Services) -> Vec<String> {
         match sv.party.lock().ok().and_then(|p| p.as_ref().map(|p| (p.code.clone(), p.count))) {
-            Some((code, n)) if !code.is_empty() => vec![format!("Code {code} \u{b7} {n} watching"), "Leave the party".into()],
+            Some((code, n)) if !code.is_empty() => vec![format!("Code {code} \u{b7} {n} watching"), "Reactions".into(), "Leave the party".into()],
             Some(_) => vec!["Starting the party\u{2026}".into()],
             None if party::describe(&self.play, true).is_some() => vec!["Start a watch party".into()],
             None => vec!["A watch party needs a stream everyone can open".into()],
@@ -26,6 +26,11 @@ impl PlayerScreen {
         let Ok(mut slot) = sv.party.lock() else { return };
         match slot.as_mut() {
             Some(p) if !p.code.is_empty() && row == 1 => {
+                let _ = p;
+                drop(slot);
+                self.react_open();
+            }
+            Some(p) if !p.code.is_empty() && row == 2 => {
                 p.leave();
                 *slot = None;
                 self.subs.note = ("You left the watch party.".into(), sv.now + 4.0);
@@ -74,6 +79,7 @@ impl PlayerScreen {
                 Event::In(code, host) => self.subs.note = (if host { format!("Watch party {code}: share the code") } else { format!("You joined watch party {code}") }, sv.now + 6.0),
                 Event::Notice(n) | Event::Ended(n) => self.subs.note = (n, sv.now + 4.0),
                 Event::Members(_) => {}
+                Event::React(emoji, name) => self.react.rise(&emoji, if name.is_empty() { "Guest" } else { &name }, sv.now),
                 Event::Moved(s) => {
                     // The party's place, as of now on the relay's clock: a jump when this TV is off by more than a moment.
                     let want = s.expect(now);
