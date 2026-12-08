@@ -11,7 +11,13 @@ pub const DEFAULT_ADDON: &str = "https://v3-cinemeta.strem.io";
 pub fn start_load(agent: &ureq::Agent, opts: &Opts, tx: Sender<addon::Msg>) {
     let (agent, rows, cards, named) = (agent.clone(), opts.rows, opts.cards, opts.addons.clone());
     let Some(creds) = account::load_creds() else {
-        // Nobody signed in: the add-ons this TV was given itself, else the one every new viewer starts with.
+        // Nobody signed in: what was watched and saved on this TV, kept here.
+        for (doc, wrap) in [("progress", addon::Msg::Progress as fn(String) -> addon::Msg), ("library", addon::Msg::Library)] {
+            if let Some(text) = crate::progress::load_local(doc) {
+                let _ = tx.send(wrap(text));
+            }
+        }
+        // The add-ons this TV was given itself, else the one every new viewer starts with.
         let mut urls = named;
         if urls.is_empty() {
             let (off, doc) = (account::addons_off(), std::fs::read_to_string(account::data_dir().join("addons.json")).unwrap_or_default());

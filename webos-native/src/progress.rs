@@ -125,6 +125,7 @@ pub fn mark_unwatched(agent: &ureq::Agent, shared: &Shared, kind: &str, id: &str
 pub fn put(agent: &ureq::Agent, shared: &Shared, doc: &'static str, k: String, rec: Value) {
     if let Ok(mut mine) = shared.lock() {
         merge(&mut mine, &k, rec.clone());
+        keep_local(doc, &mine);
     }
     let Some(creds): Option<Creds> = account::load_creds() else { return };
     let (agent, shared, name) = (agent.clone(), shared.clone(), account::vkey(doc));
@@ -140,9 +141,30 @@ pub fn put(agent: &ureq::Agent, shared: &Shared, doc: &'static str, k: String, r
         if merge(&mut whole, &k, rec) && account::kv_put(&agent, &creds, &name, &whole.to_string()) {
             if let Ok(mut mine) = shared.lock() {
                 *mine = whole;
+                keep_local(doc, &mine);
             }
         }
     });
+}
+
+/// This profile's copy of an account document kept on the TV (`progress_a.json`, `library_a.json`): without a
+/// profile it is the only one, so what was watched and saved outlives a restart (the web player keeps its own the
+/// same way); with one, it is the last copy seen.
+fn local_file(doc: &str) -> std::path::PathBuf {
+    account::data_dir().join(format!("{doc}_{}.json", account::viewer().0))
+}
+
+pub fn keep_local(doc: &str, v: &Value) {
+    if account::read_only() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(account::data_dir());
+    let _ = std::fs::write(local_file(doc), v.to_string());
+}
+
+/// The copy kept on the TV, when there is one.
+pub fn load_local(doc: &str) -> Option<String> {
+    std::fs::read_to_string(local_file(doc)).ok().filter(|t| serde_json::from_str::<Value>(t).is_ok_and(|v| v.is_object()))
 }
 
 #[cfg(test)]

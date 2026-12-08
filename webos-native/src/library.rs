@@ -77,7 +77,12 @@ impl Library {
         });
         let mut me = Library { grid, tab: 0, on_tabs: None, on_empty: false, list: None, rx: None, up_rx: None, upcoming: None, pc: false, pc_rx: Some(prx), refill: false, status: String::new(), sheet: None };
         match account::load_creds() {
-            None => me.status = "Sign in to see My List: Settings, then Sign in.".into(),
+            // Without a profile My List is this TV's own, kept here.
+            None => {
+                let doc = sv.library.lock().map(|d| d.to_string()).unwrap_or_default();
+                me.list = Some(account::library(&doc));
+                me.refill = true;
+            }
             Some(creds) => {
                 let (tx, rx) = channel();
                 let agent = sv.agent.clone();
