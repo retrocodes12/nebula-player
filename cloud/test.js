@@ -565,6 +565,9 @@ test('releases: one feed, shaped, cached, stale through outages, a bad repo is n
     ]));
   });
   await new Promise((ok) => stub.listen(0, '127.0.0.1', ok));
+  // a 1 ms TTL has run out only once the clock has moved: Windows' Date.now() steps in ~15 ms, so the next ask came
+  // in the same tick and found the entry still fresh (the test failed there, and passed on Linux)
+  const expire = () => new Promise((ok) => setTimeout(ok, 25));
   process.env.RELEASES_UPSTREAM = 'http://127.0.0.1:' + stub.address().port + '/repos/retrocodes12';
   try {
     // nothing on the shelf and every repo failing is the one case that is an error
@@ -578,6 +581,7 @@ test('releases: one feed, shaped, cached, stale through outages, a bad repo is n
     // let the failed attempts expire, then the real shape: player = first player-v* that is not a prerelease
     process.env.RELEASES_TTL_MS = '1';
     mode['nebula-player'] = 200; mode['nebula-android'] = 200; mode['nebula-desktop'] = 404; mode['nebula-mac'] = 404;
+    await expire();
     const r1 = await fetch(base + '/cloud/v1/releases');
     assert.equal(r1.status, 200);
     assert.equal(r1.headers.get('cache-control'), 'public, max-age=300');
@@ -616,6 +620,7 @@ test('releases: one feed, shaped, cached, stale through outages, a bad repo is n
     // GitHub falls over: the last good copy keeps being served, with a 200
     process.env.RELEASES_TTL_MS = '1';
     for (const k of Object.keys(mode)) mode[k] = 500;
+    await expire();
     const r3 = await fetch(base + '/v1/releases');
     assert.equal(r3.status, 200);
     const b3 = await r3.json();
@@ -626,6 +631,7 @@ test('releases: one feed, shaped, cached, stale through outages, a bad repo is n
 
     // the missing repo comes online → it appears on the next refresh
     mode['nebula-player'] = 200; mode['nebula-android'] = 200; mode['nebula-desktop'] = 200;
+    await expire();
     const b4 = await (await fetch(base + '/v1/releases')).json();
     assert.equal(b4.desktop.version, '1.53.0');
     assert.equal(b4.desktop.assets[0].name, 'Nebula-Setup.exe');
