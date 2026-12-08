@@ -1,6 +1,6 @@
 {
-  "version": "2026.11.28.2",
+  "version": "2026.12.08.1",
   "url": "https://play.rifflehq.in/",
   "windows": "https://github.com/retrocodes12/nebula-desktop/releases/latest",
-  "notes": "Settings, Home, Rows is two lists now: the catalogs that are not on Home, and Home's rows in order, each with its own filter. Signed in, Settings can show only the settings that stay on this device or only the ones that follow your profile. A title's stream list starts with the stream you played last, and Same as last time keeps to the row you chose yourself and waits for its add-on. The watch party panel can stand beside the picture instead of over it."
+  "notes": "On a phone or computer, each add-on has Copy link, which copies its address to put on another device or send to a friend. In a watch party, the + on the reaction bar opens 48 more emoji, and Edit bar puts your own five on it. A title's streams have Filters: quality, stream type, size, codecs, HDR, audio, rip type, languages and more, with how many streams have each; your choices hold on every title. Titles from a catalog that names them its own way now also get streams from your add-ons that know them by their IMDb id."
 }
