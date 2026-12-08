@@ -9,6 +9,7 @@ in the middle.
 | Surface | Repo | How it ships |
 |---|---|---|
 | Web player + LG webOS TV app | this repo | `docs/player/` (static) · webOS `.ipk` via the Homebrew Channel feed `docs/apps.json` |
+| LG webOS TV, native beta (Nebula Beta) | this repo, `webos-native/` | Rust / SDL2 / GLES2; `.ipk` built by the *Build the native webOS package* workflow, released as `native-v*`, same feed |
 | Windows + Linux | [nebula-desktop](https://github.com/retrocodes12/nebula-desktop) | Electron; `Nebula-Setup.exe` / `Nebula-Portable.exe` · `Nebula.AppImage` / `Nebula.deb` |
 | Android phone + TV | [nebula-android](https://github.com/retrocodes12/nebula-android) | Kotlin / Compose / Media3; `Nebula.apk` |
 
@@ -67,6 +68,8 @@ webos-player/index.html   the shared player — hand-maintained source of truth 
 docs/                     the site: landing page, web player mirror, Homebrew feed, privacy policy
 cloud/                    the sync + profile + friends service (zero-dependency Node; `node --test test.js`)
 webos/                    TV icons
+webos-native/             the native webOS app (Rust; its own README; history from nebula-webos-native)
+.github/workflows/        build-webos-native.yml: the native app's TV package
 scripts/deploy-play.sh    deploy: mirror, syntax check, tests, upload, verify
 src/ public/              a dormant earlier Next.js app (feed entry #2); not built any more
 ```

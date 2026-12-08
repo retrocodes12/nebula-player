@@ -7,11 +7,11 @@
 # truth, and this mirrors every package the live feed (apps.json) serves from /ipk/ — fetched from
 # the release, checked against the feed's size and sha256 — plus each one's manifest at the name
 # its manifestUrl gives. Since 1.79.0 that is two packages: com.nebula.player and the old
-# com.nuvio.clearkey.player id; since 2026-11-26 also the native beta com.nebula.player.native. Only the packages the feed names are kept; older ones go.
+# com.nuvio.clearkey.player id; since 2026-11-26 also the native beta com.nebula.player.native (webos-native/). Only the packages the feed names are kept; older ones go.
 set -euo pipefail
 ROOT=/var/www/nebula-play
 python3 - "$ROOT" <<'PY'
-import hashlib, json, os, sys, urllib.request
+import hashlib, json, os, sys, urllib.error, urllib.request
 root = sys.argv[1]
 feed = json.load(open(os.path.join(root, 'apps.json')))
 BASE = 'https://play.rifflehq.in/ipk/'
@@ -35,12 +35,21 @@ for pkg in feed['packages']:
     if os.path.exists(path) and os.path.getsize(path) == size and sha(path) == want:
         print('ipk already mirrored: ' + name)
     else:
-        # the native beta (com.nebula.player.native) is released from its own repository
+        # the native beta (com.nebula.player.native) lives in webos-native/ here since 2026-12-08 and is released
+        # as native-v<version>; 0.4.0 and older were released from its own repository (nebula-webos-native, v<version>)
         if pkg['id'] == 'com.nebula.player.native':
-            src = 'https://github.com/retrocodes12/nebula-webos-native/releases/download/v%s/%s' % (ver, name)
+            srcs = ['https://github.com/retrocodes12/nebula-player/releases/download/native-v%s/%s' % (ver, name),
+                    'https://github.com/retrocodes12/nebula-webos-native/releases/download/v%s/%s' % (ver, name)]
         else:
-            src = 'https://github.com/retrocodes12/nebula-player/releases/download/player-v%s/%s' % (ver, name)
-        data = urllib.request.urlopen(src, timeout=90).read()
+            srcs = ['https://github.com/retrocodes12/nebula-player/releases/download/player-v%s/%s' % (ver, name)]
+        data = None
+        for src in srcs:
+            try:
+                data = urllib.request.urlopen(src, timeout=90).read()
+                break
+            except urllib.error.HTTPError as e:
+                if e.code != 404 or src == srcs[-1]:
+                    raise
         if len(data) != size or hashlib.sha256(data).hexdigest() != want:
             sys.exit('the release package does not match the feed (size %d vs %d): %s' % (len(data), size, src))
         with open(path + '.part', 'wb') as f:
