@@ -27,11 +27,13 @@ const ROW_H: f32 = 108.0;
 const ROW_GAP: f32 = 16.0;
 const ROW_Y: f32 = 1016.0;
 
-/// What an add-on's row offers, left to right (`.addon-grip`, `.addon-cfg`, `.addon-tog`, `.addon-del`).
+/// What an add-on's row offers, left to right (`.addon-grip`, `.addon-cfg`, `.addon-copy`, `.addon-tog`, `.addon-del`).
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Ctl {
     Grip,
     Configure,
+    /// The add-on's link as a code a phone scans (nebula-player#24: a TV has no clipboard to copy it to).
+    Share,
     Toggle,
     Remove,
 }
@@ -39,6 +41,17 @@ pub(super) enum Ctl {
 const PAIR_SECS: f32 = 180.0;
 /// Choosing settings takes longer than pasting a link.
 const PAIR_SECS_CFG: f32 = 600.0;
+
+/// An add-on address that carries its settings (and often a key to a paid service) in its path: a part before
+/// /manifest.json with "=", "|", an encoded brace or bar, or a long token.
+pub(super) fn carries_settings(url: &str) -> bool {
+    let path = url.split("://").nth(1).unwrap_or("").split(['?', '#']).next().unwrap_or("");
+    let parts: Vec<&str> = path.split('/').collect();
+    parts.len() >= 3 && parts[1..parts.len() - 1].iter().any(|p| {
+        let low = p.to_lowercase();
+        p.contains('=') || p.contains('|') || low.contains("%7b") || low.contains("%7c") || (p.len() >= 20 && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+    })
+}
 
 /// Text made safe to ride in an address.
 fn escape(text: &str) -> String {
@@ -54,6 +67,8 @@ enum Mode {
     Confirm { old: String, new: String, name: String, logo: String, was: String },
     /// Typing an address: to add (`play` false) or to play.
     Type { keys: Keyboard, play: bool },
+    /// An add-on's link as a code: its name, where it lives, whether its address carries its settings.
+    Share { qr: (usize, Vec<bool>), name: String, host: String, settings: bool },
 }
 
 pub struct Addons {
@@ -179,6 +194,9 @@ impl Addons {
         if self.configurable.contains(&e.url) {
             v.push(Ctl::Configure);
         }
+        if e.url.starts_with("http://") || e.url.starts_with("https://") {
+            v.push(Ctl::Share);
+        }
         v.extend([Ctl::Toggle, Ctl::Remove]);
         v
     }
@@ -256,6 +274,10 @@ impl Addons {
                     match self.ctls(&e).get(col) {
                         Some(Ctl::Grip) => self.lifted = true,
                         Some(Ctl::Configure) => self.configure(&e, sv),
+                        Some(Ctl::Share) => match qr_modules(&e.url) {
+                            Some(qr) => self.mode = Mode::Share { qr, name: e.name.clone(), host: configure::host_of(&e.url), settings: carries_settings(&e.url) },
+                            None => self.note = ("This add-on’s address is too long for a code.".to_string(), sv.now + 6.0),
+                        },
                         Some(Ctl::Toggle) => {
                             account::set_addon_off(&e.url, !e.off);
                             self.entries[row - FIRST].off = !e.off;
@@ -294,6 +316,11 @@ impl Screen for Addons {
             Mode::Pair { stop, .. } => {
                 if matches!(b, Button::Back | Button::Exit) {
                     let _ = stop.send(());
+                    self.mode = Mode::List;
+                }
+            }
+            Mode::Share { .. } => {
+                if matches!(b, Button::Back | Button::Exit | Button::Ok) {
                     self.mode = Mode::List;
                 }
             }
@@ -413,5 +440,17 @@ impl Screen for Addons {
             let _ = stop.send(());
         }
         self.logos.close(r);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_link_that_carries_settings_is_told_apart() {
+        assert!(!super::carries_settings("https://v3-cinemeta.strem.io/manifest.json"));
+        assert!(!super::carries_settings("https://example.org/addon/manifest.json"));
+        assert!(super::carries_settings("https://torrentio.strem.fun/providers=yts|debridoptions=nodownloadlinks/manifest.json"));
+        assert!(super::carries_settings("https://comet.elfhosted.com/eyJkZWJyaWRTZXJ2aWNlIjoidG9yYm94In0/manifest.json"));
+        assert!(super::carries_settings("http://localhost:8765/addon/providers=tb%7Cdebrid=abc123/manifest.json"));
     }
 }

@@ -23,6 +23,18 @@ impl Addons {
                 theme::draw_facts(r, t, s, LEFT, 990.0, "OK: REPLACE \u{b7} BACK: CANCEL", INK3);
                 return;
             }
+            Mode::Share { qr, name, host, settings } => {
+                theme::header(r, t, s, "Add-ons", &format!("Share {name}"));
+                let mut y = theme::para(r, t, s, LEFT, 176.0, 900.0, "Scan the code with a phone’s camera. It opens this add-on’s link, its manifest.json, to install on another device or send to a friend.", INK2, 4) + 24.0;
+                theme::draw_facts(r, t, s, LEFT, y, &host.to_uppercase(), theme::accent());
+                y += 40.0;
+                if *settings {
+                    theme::para(r, t, s, LEFT, y, 900.0, "This link carries the add-on’s settings, and maybe a key to a paid service: share it with care.", [255, 159, 10, 255], 3);
+                }
+                theme::draw_facts(r, t, s, LEFT, 990.0, "OK OR BACK: DONE", INK3);
+                crate::signin::draw_qr(r, s, qr, 1300.0, 146.0, 460.0);
+                return;
+            }
             Mode::Pair { qr, until, cfg, .. } => {
                 let (eyebrow, title) = match cfg {
                     Some((_, name)) => ("Configure", name.clone()),
@@ -156,6 +168,12 @@ impl Addons {
                         let cw = theme::chip_w(t, s, word);
                         cx -= cw;
                         theme::chip(r, t, s, cx, y + (ROW_H - theme::CHIP_H) / 2.0, word, false, on, Some(id));
+                        cx -= 8.0;
+                    }
+                    super::Ctl::Share => {
+                        let cw = theme::chip_w(t, s, "Share");
+                        cx -= cw;
+                        theme::chip(r, t, s, cx, y + (ROW_H - theme::CHIP_H) / 2.0, "Share", false, on, Some(id));
                         cx -= 8.0;
                     }
                     super::Ctl::Configure => {
