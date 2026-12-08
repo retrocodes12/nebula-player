@@ -54,6 +54,7 @@ mod search;
 mod seekr;
 mod selftest;
 mod settings;
+mod sheet;
 mod signin;
 mod skip;
 mod streams;
@@ -115,6 +116,9 @@ fn save_shot(r: &mut Renderer, path: &str) {
         eprintln!("nebula-native: screenshot: {e}");
     }
 }
+
+/// How long OK is held down to open the lit thing's actions (the web player's hold on a card).
+const HOLD_SECS: f64 = 0.48;
 
 fn main() {
     let t0 = Instant::now();
@@ -208,6 +212,10 @@ fn main() {
     let (mut marks, mut phases) = (Marks::default(), bench::phases::Phases::new());
     let mut ev = sdl::Event::new();
     let mut ptr = point::Pointer::default();
+    // A held OK (see the frame loop): when it went down and whether it has repeated; a key-up has been seen from this
+    // TV; the rest of a press that already became Hold is let go.
+    let mut ok_down: Option<(f64, bool)> = None;
+    let (mut ok_up_seen, mut ok_swallow) = (false, false);
     let mut last = Instant::now();
     let mut last_swap: Option<Instant> = None;
     let mut recent: VecDeque<(f32, f32)> = VecDeque::new();
@@ -225,6 +233,18 @@ fn main() {
 
         // The remote. Red and green belong to the measuring tools on every screen.
         let mut pressed: Vec<Button> = Vec::new();
+        // OK on something with actions waits: released before HOLD_SECS it is OK, still down then it is Hold. Down is
+        // told by a key-up not having come (once this TV has sent one) or by the key's auto-repeat; a TV that sends
+        // neither gets its OK after HOLD_SECS.
+        if let Some((at, repeated)) = ok_down {
+            if now - at >= HOLD_SECS && (repeated || ok_up_seen) {
+                (ok_down, ok_swallow) = (None, true);
+                pressed.push(Button::Hold);
+            } else if now - at >= HOLD_SECS + 0.15 {
+                ok_down = None;
+                pressed.push(Button::Ok);
+            }
+        }
         let mut waited = false;
         loop {
             if !win.poll(&mut ev) {
@@ -248,9 +268,20 @@ fn main() {
                             (bench, bench_on, reported) = (Bench::new(opts.moves), true, false);
                             results.clear();
                         }
-                        Button::Red | Button::Green | Button::Other => {}
+                        Button::Red | Button::Green | Button::Other | Button::Hold => {}
                         Button::Ok if !repeat && !ptr.ok_key(now) => {}
+                        Button::Ok if repeat && ok_down.is_some() => ok_down = ok_down.map(|(at, _)| (at, true)),
+                        Button::Ok if repeat && ok_swallow => {}
+                        Button::Ok if !repeat && app.holds() => (ok_down, ok_swallow) = (Some((now, false)), false),
                         b => pressed.push(b),
+                    }
+                }
+                sdl::EV_KEYUP if ev.is_ok_up() => {
+                    ok_up_seen = true;
+                    ok_swallow = false;
+                    if ok_down.take().is_some() {
+                        pressed.push(Button::Ok);
+                        dirty = true;
                     }
                 }
                 _ => {}
@@ -474,9 +505,18 @@ fn main() {
                     (last_key, keys, dirty) = (scancode, keys + 1, true);
                     match sdl::button(scancode, sym) {
                         Button::Green if !repeat => hud = !hud,
-                        Button::Red | Button::Green | Button::Other => {}
+                        Button::Red | Button::Green | Button::Other | Button::Hold => {}
                         Button::Ok if !repeat && !ptr.ok_key(t0.elapsed().as_secs_f64()) => {}
+                        Button::Ok if repeat && ok_down.is_some() => ok_down = ok_down.map(|(at, _)| (at, true)),
+                        Button::Ok if repeat && ok_swallow => {}
+                        Button::Ok if !repeat && app.holds() => (ok_down, ok_swallow) = (Some((t0.elapsed().as_secs_f64(), false)), false),
                         b => app.button(b, &mut r),
+                    }
+                } else if ev.kind() == sdl::EV_KEYUP && ev.is_ok_up() {
+                    (ok_up_seen, ok_swallow) = (true, false);
+                    if ok_down.take().is_some() {
+                        app.button(Button::Ok, &mut r);
+                        dirty = true;
                     }
                 } else if ev.kind() == sdl::EV_QUIT {
                     app.quit = true;

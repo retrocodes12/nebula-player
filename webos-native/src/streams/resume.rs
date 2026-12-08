@@ -6,6 +6,18 @@ use crate::progress::Watch;
 use crate::ui::Services;
 use std::sync::mpsc::channel;
 
+/// The film or the episode a Continue Watching card stands for: (type, id). The card holds the show; its episode is in
+/// its corner's words ("S1 E3 · 20m left"), as its record had it.
+pub fn card_target(item: &crate::addon::Item) -> (String, String) {
+    let show_id = item.id.split(':').next().unwrap_or("").to_string();
+    let numbers = |w: &str, mark: char| w.strip_prefix(mark).and_then(|n| n.parse::<u32>().ok());
+    let mut words = item.note.split_whitespace();
+    match (item.kind.as_str(), words.next().and_then(|w| numbers(w, 'S')), words.next().and_then(|w| numbers(w, 'E'))) {
+        ("series", Some(se), Some(ep)) => (item.kind.clone(), format!("{show_id}:{se}:{ep}")),
+        _ => (item.kind.clone(), item.id.clone()),
+    }
+}
+
 impl Streams {
     /// Continue Watching's way in (the og's): a half-watched film or episode opens its streams to go on. An episode's
     /// show is looked up meanwhile, so the next one can follow it (`series`, filled when it comes).

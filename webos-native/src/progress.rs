@@ -80,36 +80,66 @@ pub fn merge(doc: &mut Value, k: &str, rec: Value) -> bool {
     true
 }
 
-fn now_ms() -> f64 {
+pub fn now_ms() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0)
 }
 
-/// Notes where the viewer is: at once in this app's copy, and in the account in
-/// the background (the account's document is read again first, so what another
-/// device wrote meanwhile is kept).
+/// Notes where the viewer is (see `put`).
 pub fn note(agent: &ureq::Agent, shared: &Shared, w: &Watch, pos: f64, dur: f64) {
     let Some(rec) = record(w, pos, dur, now_ms()) else { return };
-    let k = key(&w.kind, &w.id);
-    if let Ok(mut doc) = shared.lock() {
-        merge(&mut doc, &k, rec.clone());
+    put(agent, shared, "progress", key(&w.kind, &w.id), rec);
+}
+
+/// Ticks a title or an episode off by hand: the same {done} record playing it to the end leaves, so the episode ticks,
+/// the show's cursor moves on and Continue Watching drops it. `hand` marks one never played here (the web player's
+/// markWatched): ticking off what the viewer is part-way through keeps it a real watch.
+pub fn watched_record(doc: &Value, kind: &str, id: &str, at_ms: f64) -> Value {
+    let had = &doc[key(kind, id)];
+    let real = had.is_object() && had["dismissed"].as_bool() != Some(true) && (had["done"].as_bool() == Some(true) || (had["pos"].as_f64().unwrap_or(0.0) > 0.0 && had["dur"].as_f64().unwrap_or(0.0) > 0.0));
+    if real {
+        json!({ "type": kind, "id": id, "done": true, "at": at_ms })
+    } else {
+        json!({ "type": kind, "id": id, "done": true, "hand": true, "at": at_ms })
+    }
+}
+
+/// "Never started": the tombstone every list and the cursor read that way (a plain delete would come back with the
+/// next sync from a device that still holds the old record).
+pub fn dismissed_record(kind: &str, id: &str, at_ms: f64) -> Value {
+    json!({ "type": kind, "id": id, "dismissed": true, "at": at_ms })
+}
+
+pub fn mark_watched(agent: &ureq::Agent, shared: &Shared, kind: &str, id: &str) {
+    let rec = shared.lock().map(|doc| watched_record(&doc, kind, id, now_ms())).unwrap_or_else(|_| json!({ "type": kind, "id": id, "done": true, "hand": true, "at": now_ms() }));
+    put(agent, shared, "progress", key(kind, id), rec);
+}
+
+/// Mark as not watched, Forget my place, Remove from Continue Watching: all the one tombstone.
+pub fn mark_unwatched(agent: &ureq::Agent, shared: &Shared, kind: &str, id: &str) {
+    put(agent, shared, "progress", key(kind, id), dismissed_record(kind, id, now_ms()));
+}
+
+/// Writes one record of an account document (`doc`: "progress", "library"): at once in this app's copy, and in the
+/// account in the background. The account's document is read again first, so what another device wrote meanwhile is
+/// kept; if it cannot be read or understood, nothing is written (the record stays here and goes out with the next one).
+pub fn put(agent: &ureq::Agent, shared: &Shared, doc: &'static str, k: String, rec: Value) {
+    if let Ok(mut mine) = shared.lock() {
+        merge(&mut mine, &k, rec.clone());
     }
     let Some(creds): Option<Creds> = account::load_creds() else { return };
-    let (agent, shared, name) = (agent.clone(), shared.clone(), account::vkey("progress"));
+    let (agent, shared, name) = (agent.clone(), shared.clone(), account::vkey(doc));
     std::thread::spawn(move || {
-        // The whole document is written back, so it must first be read whole: if
-        // it cannot be read or understood, nothing is written (the record stays in
-        // this app's copy and goes out with the next note).
-        let mut doc: Value = match account::kv_read(&agent, &creds, &name) {
+        let mut whole: Value = match account::kv_read(&agent, &creds, &name) {
             Ok(Some(text)) => match serde_json::from_str::<Value>(&text) {
                 Ok(v) if v.is_object() => v,
-                _ => return crate::log("progress: the account's record could not be read, nothing written"),
+                _ => return crate::log(&format!("{doc}: the account's copy could not be read, nothing written")),
             },
             Ok(None) => json!({}),
-            Err(why) => return crate::log(&format!("progress: not saved ({why})")),
+            Err(why) => return crate::log(&format!("{doc}: not saved ({why})")),
         };
-        if merge(&mut doc, &k, rec) && account::kv_put(&agent, &creds, &name, &doc.to_string()) {
+        if merge(&mut whole, &k, rec) && account::kv_put(&agent, &creds, &name, &whole.to_string()) {
             if let Ok(mut mine) = shared.lock() {
-                *mine = doc;
+                *mine = whole;
             }
         }
     });
@@ -132,6 +162,23 @@ mod tests {
         assert!(!ended(30.0, 100.0));
         assert!(ended(41.0, 100.0));
         assert!(!ended(10.0, 0.0));
+    }
+
+    #[test]
+    fn a_hand_mark_is_told_from_finishing_what_was_playing() {
+        let doc = json!({ "series:tt2:1:3": {"type": "series", "id": "tt2:1:3", "pos": 300, "dur": 1200, "at": 5} });
+        // part-way through: finishing it is a real watch, no hand
+        let real = watched_record(&doc, "series", "tt2:1:3", 9.0);
+        assert_eq!((real["done"].as_bool(), real.get("hand")), (Some(true), None));
+        // never played here: a hand mark
+        let hand = watched_record(&doc, "series", "tt2:1:4", 9.0);
+        assert_eq!((hand["done"].as_bool(), hand["hand"].as_bool()), (Some(true), Some(true)));
+        // the tombstone every list reads as never started
+        let gone = dismissed_record("series", "tt2:1:3", 10.0);
+        assert!(!resumable(&gone) && gone["dismissed"].as_bool() == Some(true));
+        let mut d = doc.clone();
+        assert!(merge(&mut d, "series:tt2:1:3", gone));
+        assert_eq!(resume_at(&d, "series", "tt2:1:3"), None);
     }
 
     #[test]

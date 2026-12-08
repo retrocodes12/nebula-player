@@ -23,6 +23,7 @@ pub const GL_CONTEXT_PROFILE_ES: c_int = 0x4;
 pub const EV_QUIT: u32 = 0x100;
 pub const EV_WINDOW: u32 = 0x200;
 pub const EV_KEYDOWN: u32 = 0x300;
+pub const EV_KEYUP: u32 = 0x301;
 pub const EV_MOUSEMOTION: u32 = 0x400;
 pub const EV_MOUSEBUTTONDOWN: u32 = 0x401;
 pub const EV_MOUSEWHEEL: u32 = 0x403;
@@ -53,6 +54,9 @@ pub enum Button {
     Back,
     /// The remote's Exit (a long press of Back on a Magic Remote).
     Exit,
+    /// OK held down (the web player's 480 ms): opens the lit thing's actions. Sent only to a screen whose `holds` is
+    /// true; there a short OK comes on release instead of on the press.
+    Hold,
     /// Red on the remote, or 1.
     Red,
     /// Green on the remote, or 0.
@@ -104,6 +108,13 @@ impl Event {
     }
     fn word(&self, at: usize) -> i32 {
         i32::from_ne_bytes([self.0[at], self.0[at + 1], self.0[at + 2], self.0[at + 3]])
+    }
+
+    /// Whether a key-up is OK's. Its layout is the key-down's, but the firmware SDL's state byte reads 0 on a release,
+    /// so both places the scancode may be are looked at.
+    pub fn is_ok_up(&self) -> bool {
+        let ok = |c: i32| matches!(c, 40 | 88 | 158);
+        ok(self.word(16)) || ok(self.word(20))
     }
 
     /// A key event's scancode, symbol and whether it is the auto-repeat of a

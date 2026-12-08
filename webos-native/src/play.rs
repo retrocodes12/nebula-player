@@ -37,6 +37,8 @@ pub struct Play {
     /// Keys the add-on supplied for a protected stream.
     pub keys: Vec<(String, String)>,
     pub series: Option<Arc<Series>>,
+    /// Start over: from the beginning, whatever the viewer's place (the web player's per-play Start over).
+    pub fresh: bool,
 }
 
 pub fn one_line(s: &str) -> String {
@@ -54,14 +56,14 @@ pub fn episode_line(e: &Episode) -> String {
 impl Play {
     pub fn new(watch: Watch, episode: &str, stream: &Stream, addon: &str, res: &str, series: Option<Arc<Series>>) -> Play {
         let sig = Sig { addon: addon.to_string(), name: one_line(&stream.name), file: stream.file.clone(), binge: stream.binge.clone(), res: res.to_string() };
-        Play { title: watch.name.clone(), episode: episode.to_string(), url: stream.url.clone(), watch, sig, subs: stream.subs.clone(), headers: stream.headers.clone(), keys: stream.keys.clone(), series }
+        Play { title: watch.name.clone(), episode: episode.to_string(), url: stream.url.clone(), watch, sig, subs: stream.subs.clone(), headers: stream.headers.clone(), keys: stream.keys.clone(), series, fresh: false }
     }
 
     /// A bare address with a name, nothing known about it (a typed address, a test).
     pub fn bare(title: &str, url: &str) -> Play {
         // Development: `NEBULA_PLAY_AS=movie:tt0111161` says what a test address is.
         let watch = std::env::var("NEBULA_PLAY_AS").ok().and_then(|v| v.split_once(':').map(|(k, i)| Watch { kind: k.into(), id: i.into(), ..Watch::default() })).unwrap_or_default();
-        Play { title: title.to_string(), episode: String::new(), url: url.to_string(), watch, sig: Sig::default(), subs: Vec::new(), headers: Vec::new(), keys: Vec::new(), series: None }
+        Play { title: title.to_string(), episode: String::new(), url: url.to_string(), watch, sig: Sig::default(), subs: Vec::new(), headers: Vec::new(), keys: Vec::new(), series: None, fresh: false }
     }
 
     /// The line under the title: the episode, the resolution, where it came from.
@@ -190,7 +192,7 @@ mod tests {
 
     fn playing(id: &str) -> Play {
         let series = Series { episodes: vec![ep(1, 1), ep(1, 2), ep(2, 1), ep(0, 1)] };
-        Play { title: "Show".into(), episode: String::new(), url: "http://x".into(), watch: Watch { kind: "series".into(), id: id.into(), ..Watch::default() }, sig: Sig::default(), subs: Vec::new(), headers: Vec::new(), keys: Vec::new(), series: Some(Arc::new(series)) }
+        Play { title: "Show".into(), episode: String::new(), url: "http://x".into(), watch: Watch { kind: "series".into(), id: id.into(), ..Watch::default() }, sig: Sig::default(), subs: Vec::new(), headers: Vec::new(), keys: Vec::new(), series: Some(Arc::new(series)), fresh: false }
     }
 
     #[test]

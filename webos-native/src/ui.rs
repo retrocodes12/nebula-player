@@ -113,6 +113,10 @@ pub trait Screen {
     fn pointed(&mut self, _sv: &Services) -> bool {
         false
     }
+    /// The lit thing has actions a held OK opens (`Button::Hold`): OK then waits for its release.
+    fn holds(&self) -> bool {
+        false
+    }
 }
 
 #[repr(C)]

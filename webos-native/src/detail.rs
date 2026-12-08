@@ -84,7 +84,15 @@ pub struct Detail {
     ys: Ys,
     /// Surprise me's last pick (never the same twice running).
     surprised: Option<usize>,
+    /// A held OK's actions: on an episode (its place in the whole list) or, None, on Play for the film.
+    sheet: Option<(crate::sheet::Sheet, Option<usize>)>,
 }
+
+/// What a held OK offers on an episode or on Play (the web player's episode sheet).
+const ACT_PLAY: u8 = 1;
+const ACT_OVER: u8 = 2;
+const ACT_WATCHED: u8 = 3;
+const ACT_UNWATCHED: u8 = 4;
 
 /// The seasons of a list of episodes, in the order they appear.
 pub fn seasons_of(episodes: &[Episode]) -> Vec<u32> {
@@ -113,7 +121,7 @@ impl Detail {
         pics.want(BACKDROP, &item.background, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
         let listed = sv.library.lock().is_ok_and(|doc| mylist::contains(&doc, &item.kind, &item.id));
         crate::ratings::load(&sv.agent);
-        Detail { item, meta: None, rx, waiting: true, pics, zone: Zone::Buttons(0), seasons: Vec::new(), season: 0, episode: 0, scroll: 0.0, glide: 0.0, target: 0.0, title: Vec::new(), about: Vec::new(), overviews: HashMap::new(), laid_out: false, next: (None, "Play".into()), looked: -10.0, listed, trailer: None, ys: Ys::default(), surprised: None }
+        Detail { item, meta: None, rx, waiting: true, pics, zone: Zone::Buttons(0), seasons: Vec::new(), season: 0, episode: 0, scroll: 0.0, glide: 0.0, target: 0.0, title: Vec::new(), about: Vec::new(), overviews: HashMap::new(), laid_out: false, next: (None, "Play".into()), looked: -10.0, listed, trailer: None, ys: Ys::default(), surprised: None, sheet: None }
     }
 
     /// The episodes of the chosen season, with their place in the whole list.
@@ -185,12 +193,20 @@ impl Detail {
     }
 
     fn open_episode(&self, sv: &Services, at: Option<usize>) -> Nav {
+        match self.episode_streams(sv, at) {
+            Some(streams) => Nav::Push(Box::new(streams)),
+            None => Nav::Stay,
+        }
+    }
+
+    /// The streams page for an episode (its place in the whole list) or, None, the film.
+    fn episode_streams(&self, sv: &Services, at: Option<usize>) -> Option<Streams> {
         let all = self.meta.as_ref().map(|m| m.episodes.as_slice()).unwrap_or(&[]);
         let pick = at.and_then(|at| all.get(at));
         // Under the title on the streams page: the episode, or the film's genres and year.
         let (id, line, episode) = match pick {
             Some(e) => (e.id.clone(), format!("S{}E{} • {}", e.season, e.number, e.title), format!("S{}E{} · {}", e.season, e.number, e.title)),
-            None if self.item.kind == "series" && self.waiting => return Nav::Stay,
+            None if self.item.kind == "series" && self.waiting => return None,
             None => {
                 let mut parts: Vec<String> = self.meta.iter().flat_map(|m| m.genres.iter().take(3).cloned()).collect();
                 parts.extend(Some(self.item.year.clone()).filter(|y| !y.is_empty()));
@@ -200,7 +216,76 @@ impl Detail {
         let watch = Watch { kind: self.item.kind.clone(), id, name: self.item.name.clone(), poster: self.item.poster.clone(), back: self.item.background.clone() };
         // An episode takes the show along, so the player can move on to the next one.
         let series = pick.map(|_| std::sync::Arc::new(crate::play::Series { episodes: all.to_vec() }));
-        Nav::Push(Box::new(Streams::new(watch, &line, &episode, series, sv)))
+        Some(Streams::new(watch, &line, &episode, series, sv))
+    }
+
+    /// The title or episode a held OK is on: (its place among the episodes, or None for the film; its record id).
+    fn held(&self, sv: &Services) -> Option<(Option<usize>, String)> {
+        match self.zone {
+            Zone::Episodes => self.shown().get(self.episode).map(|(at, e)| (Some(*at), e.id.clone())),
+            Zone::Buttons(i) if self.buttons().get(i) == Some(&Btn::Play) => match self.plan(sv).0 {
+                Some(at) => self.meta.as_ref().and_then(|m| m.episodes.get(at)).map(|e| (Some(at), e.id.clone())),
+                None if !self.waiting || self.item.kind != "series" => Some((None, self.item.id.clone())),
+                None => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn open_sheet(&mut self, sv: &Services) {
+        let Some((at, id)) = self.held(sv) else { return };
+        let kind = self.item.kind.clone();
+        let doc = sv.progress.lock().map(|d| d.clone()).unwrap_or_default();
+        let rec = &doc[progress::key(&kind, &id)];
+        let (part, done) = (progress::resumable(rec), rec["done"].as_bool() == Some(true) && rec["dismissed"].as_bool() != Some(true));
+        let mut items = Vec::new();
+        if part {
+            items.push(("Resume".to_string(), ACT_PLAY, false));
+            items.push(("Start over".to_string(), ACT_OVER, false));
+        } else {
+            items.push(("Play".to_string(), ACT_PLAY, false));
+        }
+        if !done {
+            items.push(("Mark as watched".to_string(), ACT_WATCHED, false));
+        }
+        // Two names for one act on purpose: against a tick it is "not watched"; against a part-way one it throws a
+        // place away, and says so (the web player's wording).
+        if done || part {
+            items.push((if done { "Mark as not watched" } else { "Forget my place" }.to_string(), ACT_UNWATCHED, false));
+        }
+        let ep = at.and_then(|at| self.meta.as_ref().and_then(|m| m.episodes.get(at)));
+        let (title, sub) = match ep {
+            Some(e) => (if e.title.is_empty() { format!("Episode {}", e.number) } else { e.title.clone() }, format!("S{} E{} · {}", e.season, e.number, self.item.name)),
+            None => (self.item.name.clone(), self.item.year.clone()),
+        };
+        self.sheet = Some((crate::sheet::Sheet::new(&title, &sub, items), at));
+    }
+
+    fn sheet_key(&mut self, b: Button, sv: &Services) -> Nav {
+        let Some((sheet, at)) = &mut self.sheet else { return Nav::Stay };
+        let at = *at;
+        let action = match sheet.key(b) {
+            crate::sheet::Pick::Stay => return Nav::Stay,
+            crate::sheet::Pick::Closed => None,
+            crate::sheet::Pick::Chose(a) => Some(a),
+        };
+        self.sheet = None;
+        let id = match at.and_then(|at| self.meta.as_ref().and_then(|m| m.episodes.get(at))) {
+            Some(e) => e.id.clone(),
+            None => self.item.id.clone(),
+        };
+        let kind = self.item.kind.clone();
+        match action {
+            Some(ACT_PLAY) => return self.open_episode(sv, at),
+            // the streams page plays its pick from the beginning
+            Some(ACT_OVER) => return self.episode_streams(sv, at).map_or(Nav::Stay, |s| Nav::Push(Box::new(s.start_over()))),
+            Some(ACT_WATCHED) => progress::mark_watched(&sv.agent, &sv.progress, &kind, &id),
+            Some(ACT_UNWATCHED) => progress::mark_unwatched(&sv.agent, &sv.progress, &kind, &id),
+            _ => {}
+        }
+        // Play's words and the ticks follow at once.
+        self.next = self.plan(sv);
+        Nav::Stay
     }
 
     fn trailer_id(&self) -> Option<String> {
@@ -243,6 +328,13 @@ impl Screen for Detail {
     }
 
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
+        if self.sheet.is_some() {
+            return self.sheet_key(b, sv);
+        }
+        if b == Button::Hold {
+            self.open_sheet(sv);
+            return Nav::Stay;
+        }
         if self.trailer.is_some() {
             if matches!(b, Button::Back | Button::Exit | Button::Ok) {
                 self.trailer = None;
@@ -365,6 +457,17 @@ impl Screen for Detail {
 
     fn draw(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) {
         self.paint(r, t, sv);
+        if let Some((sheet, _)) = &self.sheet {
+            sheet.draw(r, t, sv.s);
+        }
+    }
+
+    fn holds(&self) -> bool {
+        self.sheet.is_none() && self.trailer.is_none() && match self.zone {
+            Zone::Episodes => !self.shown().is_empty(),
+            Zone::Buttons(i) => self.buttons().get(i) == Some(&Btn::Play) && self.meta.is_some(),
+            _ => false,
+        }
     }
 
     fn close(&mut self, r: &mut Renderer) {
@@ -372,10 +475,25 @@ impl Screen for Detail {
     }
 
     fn hover(&mut self, id: u64, _sv: &Services) -> bool {
+        if let Some((sheet, _)) = &mut self.sheet {
+            return crate::point::zone(id) == crate::sheet::ZONE && sheet.point(crate::point::n(id));
+        }
         self.point_at(id)
     }
 
     fn click(&mut self, id: Option<u64>, sv: &Services) -> Nav {
+        if let Some((sheet, _)) = &mut self.sheet {
+            return match id.filter(|id| crate::point::zone(*id) == crate::sheet::ZONE) {
+                Some(id) => {
+                    sheet.point(crate::point::n(id));
+                    self.sheet_key(Button::Ok, sv)
+                }
+                None => {
+                    self.sheet = None;
+                    Nav::Stay
+                }
+            };
+        }
         self.click_at(id, sv)
     }
 }

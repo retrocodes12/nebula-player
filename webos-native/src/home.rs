@@ -116,6 +116,10 @@ pub struct Home {
     pub rail_open: bool,
     pics: Pictures,
     pub message: String,
+    /// A held OK's actions on a Continue Watching card (`cw_sheet`), and the card they are for.
+    sheet: Option<(crate::sheet::Sheet, Item)>,
+    /// A mark or a removal changed progress: Continue Watching is worked out again at the next pump.
+    cw_dirty: bool,
 }
 
 impl Home {
@@ -144,6 +148,8 @@ impl Home {
             rail_open: false,
             pics,
             message: String::new(),
+            sheet: None,
+            cw_dirty: false,
         }
     }
 
@@ -210,6 +216,9 @@ impl Home {
         if matches!(b, Button::Back | Button::Exit) {
             return Nav::Quit;
         }
+        if self.sheet.is_some() {
+            return self.cw_sheet_press(b, sv);
+        }
         if self.feat.button.is_some() {
             return self.featured_press(b, sv);
         }
@@ -237,6 +246,11 @@ impl Home {
             Button::Up if self.focus_row > 0 => self.focus_row -= 1,
             // A half-watched title opens its streams to go on (the og's Continue Watching); any other, its page.
             Button::Ok if row.wide() => return Nav::Push(Box::new(crate::streams::Streams::resume(&row.cards[row.focus].item, sv))),
+            Button::Hold if row.wide() => {
+                let item = row.cards[row.focus].item.clone();
+                self.sheet = Some((cw_sheet(&item), item));
+                return Nav::Stay;
+            }
             Button::Ok => return Nav::Push(Box::new(Detail::new(row.cards[row.focus].item.clone(), sv))),
             _ => return Nav::Stay,
         }
@@ -444,6 +458,65 @@ impl Home {
     }
 }
 
+/// A Continue Watching card's actions (the web player's sheet on a held card).
+const CW_RESUME: u8 = 1;
+const CW_OVER: u8 = 2;
+const CW_DETAILS: u8 = 3;
+const CW_WATCHED: u8 = 4;
+const CW_REMOVE: u8 = 5;
+
+pub fn cw_sheet(item: &Item) -> crate::sheet::Sheet {
+    let items = vec![
+        ("Resume".to_string(), CW_RESUME, false),
+        ("Start over".to_string(), CW_OVER, false),
+        ("View details".to_string(), CW_DETAILS, false),
+        ("Mark as watched".to_string(), CW_WATCHED, false),
+        ("Remove from Continue Watching".to_string(), CW_REMOVE, true),
+    ];
+    crate::sheet::Sheet::new(&item.name, &item.note, items)
+}
+
+/// What a Continue Watching action does; true when progress changed (the row is worked out again). Shared with the
+/// Library's Continue Watching tab.
+pub fn cw_act(action: u8, item: &Item, sv: &Services) -> (Nav, bool) {
+    let (kind, id) = crate::streams::card_target(item);
+    match action {
+        CW_RESUME => (Nav::Push(Box::new(crate::streams::Streams::resume(item, sv))), false),
+        CW_OVER => (Nav::Push(Box::new(crate::streams::Streams::resume(item, sv).start_over())), false),
+        CW_DETAILS => {
+            let show = Item { id: item.id.split(':').next().unwrap_or("").to_string(), ..item.clone() };
+            (Nav::Push(Box::new(Detail::new(show, sv))), false)
+        }
+        CW_WATCHED => {
+            crate::progress::mark_watched(&sv.agent, &sv.progress, &kind, &id);
+            (Nav::Stay, true)
+        }
+        CW_REMOVE => {
+            crate::progress::mark_unwatched(&sv.agent, &sv.progress, &kind, &id);
+            (Nav::Stay, true)
+        }
+        _ => (Nav::Stay, false),
+    }
+}
+
+impl Home {
+    fn cw_sheet_press(&mut self, b: Button, sv: &Services) -> Nav {
+        let Some((sheet, item)) = &mut self.sheet else { return Nav::Stay };
+        let nav = match sheet.key(b) {
+            crate::sheet::Pick::Stay => return Nav::Stay,
+            crate::sheet::Pick::Closed => Nav::Stay,
+            crate::sheet::Pick::Chose(a) => {
+                let (nav, changed) = cw_act(a, item, sv);
+                self.cw_dirty |= changed;
+                nav
+            }
+        };
+        self.sheet = None;
+        self.busy = true;
+        nav
+    }
+}
+
 impl Screen for Home {
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
         self.press(b, sv)
@@ -455,7 +528,11 @@ impl Screen for Home {
         self.busy
     }
 
-    fn pump(&mut self, r: &mut Renderer, t: &mut Text, _sv: &Services) -> bool {
+    fn pump(&mut self, r: &mut Renderer, t: &mut Text, sv: &Services) -> bool {
+        if std::mem::take(&mut self.cw_dirty) {
+            let doc = sv.progress.lock().map(|d| d.to_string()).unwrap_or_default();
+            self.set_continue(r, crate::account::continue_watching(&doc));
+        }
         Home::pump(self, r, t)
     }
 
@@ -463,14 +540,36 @@ impl Screen for Home {
         let (kind, id) = &self.hero.item;
         self.hero.listed = !id.is_empty() && sv.library.lock().is_ok_and(|d| crate::mylist::contains(&d, kind, id));
         Home::draw(self, r, t);
+        if let Some((sheet, _)) = &self.sheet {
+            sheet.draw(r, t, self.s);
+        }
     }
 
     fn hover(&mut self, id: u64, _sv: &Services) -> bool {
+        if let Some((sheet, _)) = &mut self.sheet {
+            return crate::point::zone(id) == crate::sheet::ZONE && sheet.point(crate::point::n(id));
+        }
         self.point_at(id)
     }
 
     fn click(&mut self, id: Option<u64>, sv: &Services) -> Nav {
+        if let Some((sheet, _)) = &mut self.sheet {
+            return match id.filter(|id| crate::point::zone(*id) == crate::sheet::ZONE) {
+                Some(id) => {
+                    sheet.point(crate::point::n(id));
+                    self.cw_sheet_press(Button::Ok, sv)
+                }
+                None => {
+                    self.sheet = None;
+                    Nav::Stay
+                }
+            };
+        }
         self.click_at(id, sv)
+    }
+
+    fn holds(&self) -> bool {
+        self.sheet.is_none() && self.feat.button.is_none() && !self.rail_open && self.rows.get(self.focus_row).is_some_and(|r| r.wide() && !r.cards.is_empty())
     }
 
     fn tab(&self) -> crate::rail::Tab {

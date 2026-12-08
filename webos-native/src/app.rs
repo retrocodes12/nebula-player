@@ -46,6 +46,11 @@ impl App {
         App { sv, home, stack: Vec::new(), quit: false, reload: false, hold: false, rail: Rail::default(), me: Me::default(), pointer_at: (-1.0, -1.0), hover_from: None, me_pic: String::new(), guide_scan: None, guide_asked: false }
     }
 
+    /// The page under the remote has actions on a held OK (the rail has none).
+    pub fn holds(&self) -> bool {
+        self.rail.focus.is_none() && self.stack.last().map_or_else(|| self.home.holds(), |top| top.holds())
+    }
+
     /// Home is what the viewer sees (nothing is open over it).
     pub fn on_home(&self) -> bool {
         self.stack.is_empty()

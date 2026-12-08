@@ -200,7 +200,7 @@ impl PlayerScreen {
     pub fn new(play: Play, sv: &Services) -> PlayerScreen {
         crate::dash::set_cap(0); // Quality starts on Auto for every stream, as in the web player
         crate::dash::set_audio(""); // and sound in the profile's language
-        let resume_ms = if prefs::resume(&sv.prefs) { sv.progress.lock().ok().and_then(|doc| progress::resume_at(&doc, &play.watch.kind, &play.watch.id)).map(|s| (s * 1000.0) as i64) } else { None };
+        let resume_ms = if prefs::resume(&sv.prefs) && !play.fresh { sv.progress.lock().ok().and_then(|doc| progress::resume_at(&doc, &play.watch.kind, &play.watch.id)).map(|s| (s * 1000.0) as i64) } else { None };
         let open::Opened { made, held, relayed, player } = open::open(&play, sv, resume_ms, crate::fed::wanted());
         // A fed stream starts where it was left by itself; no jump is owed once it plays.
         let resume_ms = resume_ms.filter(|_| !made.as_ref().is_some_and(|m| m.frames.is_some()));

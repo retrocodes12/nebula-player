@@ -120,6 +120,11 @@ impl Grid {
         self.cells.iter().any(|(c, _)| c.id == item.id && c.kind == item.kind)
     }
 
+    /// The title the focus is on.
+    pub fn focused(&self) -> Option<&Item> {
+        self.cells.get(self.focus).map(|c| &c.0)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.cells.is_empty()
     }

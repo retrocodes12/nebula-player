@@ -35,7 +35,13 @@ pub struct Library {
     /// The tab changed: the grid takes its titles at the next pump (that has the renderer).
     refill: bool,
     status: String,
+    /// A held OK's actions on the lit title (My List or Continue Watching), and the title.
+    sheet: Option<(crate::sheet::Sheet, Item)>,
 }
+
+/// My List's actions on a held title.
+const LIST_DETAILS: u8 = 1;
+const LIST_REMOVE: u8 = 2;
 
 /// The og's Upcoming: the episodes of the saved shows (25 at most) out from eight days ago to 45 days ahead,
 /// soonest first, 60 at most; a card each, its episode and date under its name.
@@ -69,7 +75,7 @@ impl Library {
         std::thread::spawn(move || {
             let _ = ptx.send(crate::pc::find(&agent).is_some());
         });
-        let mut me = Library { grid, tab: 0, on_tabs: None, on_empty: false, list: None, rx: None, up_rx: None, upcoming: None, pc: false, pc_rx: Some(prx), refill: false, status: String::new() };
+        let mut me = Library { grid, tab: 0, on_tabs: None, on_empty: false, list: None, rx: None, up_rx: None, upcoming: None, pc: false, pc_rx: Some(prx), refill: false, status: String::new(), sheet: None };
         match account::load_creds() {
             None => me.status = "Sign in to see My List: Settings, then Sign in.".into(),
             Some(creds) => {
@@ -125,6 +131,9 @@ impl Screen for Library {
     }
 
     fn key(&mut self, b: Button, sv: &Services) -> Nav {
+        if self.sheet.is_some() {
+            return self.sheet_key(b, sv);
+        }
         if matches!(b, Button::Back | Button::Exit) {
             return Nav::Pop;
         }
@@ -155,7 +164,19 @@ impl Screen for Library {
                 _ => Nav::Stay,
             };
         }
+        if b == Button::Hold {
+            if let Some(item) = self.grid.focused().cloned() {
+                let sheet = match self.tab {
+                    0 => crate::sheet::Sheet::new(&item.name, "", vec![("View details".into(), LIST_DETAILS, false), ("Remove from My List".into(), LIST_REMOVE, true)]),
+                    _ => crate::home::cw_sheet(&item),
+                };
+                self.sheet = Some((sheet, item));
+            }
+            return Nav::Stay;
+        }
         match self.grid.key(b) {
+            // Continue Watching goes on from where it was, as Home's row does; the rest open their page.
+            Move::Open(item) if self.tab == 1 => Nav::Push(Box::new(crate::streams::Streams::resume(&item, sv))),
             Move::Open(item) => Nav::Push(Box::new(Detail::new(item, sv))),
             Move::Up => {
                 self.on_tabs = Some(self.tab);
@@ -237,13 +258,45 @@ impl Screen for Library {
         } else if !self.status.is_empty() {
             t.draw(r, REGULAR, px(19.0, s), LEFT * s, (hy + 30.0) * s, &self.status, INK2);
         }
+        if let Some((sheet, _)) = &self.sheet {
+            sheet.draw(r, t, s);
+        }
     }
 
     fn close(&mut self, r: &mut Renderer) {
         self.grid.close(r);
     }
 
+    fn holds(&self) -> bool {
+        self.sheet.is_none() && self.on_tabs.is_none() && !self.on_empty && self.tab < 2 && self.grid.focused().is_some()
+    }
+
+    fn click(&mut self, id: Option<u64>, sv: &Services) -> Nav {
+        if let Some((sheet, _)) = &mut self.sheet {
+            return match id.filter(|id| crate::point::zone(*id) == crate::sheet::ZONE) {
+                Some(id) => {
+                    sheet.point(crate::point::n(id));
+                    self.sheet_key(Button::Ok, sv)
+                }
+                None => {
+                    self.sheet = None;
+                    Nav::Stay
+                }
+            };
+        }
+        match id {
+            Some(id) => {
+                self.hover(id, sv);
+                self.key(Button::Ok, sv)
+            }
+            None => Nav::Stay,
+        }
+    }
+
     fn hover(&mut self, id: u64, _sv: &Services) -> bool {
+        if let Some((sheet, _)) = &mut self.sheet {
+            return crate::point::zone(id) == crate::sheet::ZONE && sheet.point(crate::point::n(id));
+        }
         let n = crate::point::n(id) as usize;
         match crate::point::zone(id) {
             TAB if n < self.tabs() && self.on_tabs != Some(n) => {
@@ -265,6 +318,35 @@ impl Screen for Library {
 }
 
 impl Library {
+    fn sheet_key(&mut self, b: Button, sv: &Services) -> Nav {
+        let Some((sheet, item)) = &mut self.sheet else { return Nav::Stay };
+        let pick = sheet.key(b);
+        let item = item.clone();
+        let nav = match pick {
+            crate::sheet::Pick::Stay => return Nav::Stay,
+            crate::sheet::Pick::Closed => Nav::Stay,
+            crate::sheet::Pick::Chose(a) if self.tab == 0 => match a {
+                LIST_DETAILS => Nav::Push(Box::new(Detail::new(item, sv))),
+                LIST_REMOVE => {
+                    crate::mylist::set(&sv.agent, &sv.library, &item, false);
+                    if let Some(list) = &mut self.list {
+                        list.retain(|i| !(i.id == item.id && i.kind == item.kind));
+                    }
+                    self.refill = true;
+                    Nav::Stay
+                }
+                _ => Nav::Stay,
+            },
+            crate::sheet::Pick::Chose(a) => {
+                let (nav, changed) = crate::home::cw_act(a, &item, sv);
+                self.refill |= changed;
+                nav
+            }
+        };
+        self.sheet = None;
+        nav
+    }
+
     /// How many tabs show: "On your computer" only while a computer shares.
     fn tabs(&self) -> usize {
         if self.pc { TABS.len() } else { TABS.len() - 1 }

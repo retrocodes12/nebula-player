@@ -1,9 +1,9 @@
 //! My List: the titles the viewer saved, in the account's `library` document
 //! (the web player's records: adding writes the title, removing leaves a marker
 //! so that an older copy on another device cannot bring it back).
-use crate::account;
+
 use crate::addon::Item;
-use crate::progress::{key, merge, Shared};
+use crate::progress::{key, Shared};
 use serde_json::{json, Value};
 
 pub fn contains(doc: &Value, kind: &str, id: &str) -> bool {
@@ -24,37 +24,20 @@ pub fn record(item: &Item, add: bool, at_ms: f64) -> Value {
 /// the account in the background (read first, so nothing another device wrote is
 /// lost; if it cannot be read, nothing is written). Returns whether it is now on the list.
 pub fn toggle(agent: &ureq::Agent, shared: &Shared, item: &Item) -> bool {
-    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
-    let k = key(&item.kind, &item.id);
-    let Ok(mut doc) = shared.lock() else { return false };
-    let add = !contains(&doc, &item.kind, &item.id);
-    let rec = record(item, add, at);
-    merge(&mut doc, &k, rec.clone());
-    drop(doc);
-    if let Some(creds) = account::load_creds() {
-        let (agent, shared, name) = (agent.clone(), shared.clone(), account::vkey("library"));
-        std::thread::spawn(move || {
-            let mut doc: Value = match account::kv_read(&agent, &creds, &name) {
-                Ok(Some(text)) => match serde_json::from_str::<Value>(&text) {
-                    Ok(v) if v.is_object() => v,
-                    _ => return crate::log("my list: the account's list could not be read, nothing written"),
-                },
-                Ok(None) => json!({}),
-                Err(why) => return crate::log(&format!("my list: not saved ({why})")),
-            };
-            if merge(&mut doc, &k, rec) && account::kv_put(&agent, &creds, &name, &doc.to_string()) {
-                if let Ok(mut mine) = shared.lock() {
-                    *mine = doc;
-                }
-            }
-        });
-    }
+    let add = shared.lock().map(|doc| !contains(&doc, &item.kind, &item.id)).unwrap_or(false);
+    set(agent, shared, item, add);
     add
+}
+
+/// Puts the title on My List or takes it off (see `progress::put`).
+pub fn set(agent: &ureq::Agent, shared: &Shared, item: &Item, add: bool) {
+    crate::progress::put(agent, shared, "library", key(&item.kind, &item.id), record(item, add, crate::progress::now_ms()));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::progress::merge;
 
     #[test]
     fn adding_and_removing_leave_the_web_players_records() {

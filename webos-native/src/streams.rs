@@ -4,6 +4,7 @@
 //! as it answers. OK plays a row.
 mod launch;
 mod resume;
+pub use resume::card_target;
 pub use launch::note_brief;
 mod filter;
 mod panel;
@@ -113,6 +114,8 @@ pub struct Streams {
     chips_shift: f32,
     /// The show of an episode opened from Continue Watching, while it is looked up.
     show_rx: Option<Receiver<Option<addon::Meta>>>,
+    /// Start over: the row played goes from the beginning (`Play::fresh`).
+    fresh: bool,
     /// What the Filters leave out (the `streamFilt` setting), and the panel while it is up: its lit line and chip.
     filt: filter::State,
     panel: Option<(usize, usize)>,
@@ -134,7 +137,7 @@ impl Streams {
         let asked = addon::stream_askers(&sv.addons, &watch.kind, &watch.id).into_iter().map(|n| (n, None)).collect();
         let mut pics = Pics::new(&sv.loader);
         pics.want(BACKDROP, &watch.back, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
-        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, notice: (String::new(), 0.0), pics, opened: None, picked: false, asked, chosen: None, shelf: false, played: false, failed: Vec::new(), retry: false, order: Vec::new(), link: None, chips_shift: 0.0, show_rx: None, filt: filter::State::from(&crate::prefs::get(&sv.prefs, "streamFilt")), panel: None, panel_top: 0.0 }
+        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, notice: (String::new(), 0.0), pics, opened: None, picked: false, asked, chosen: None, shelf: false, played: false, failed: Vec::new(), retry: false, order: Vec::new(), link: None, chips_shift: 0.0, show_rx: None, filt: filter::State::from(&crate::prefs::get(&sv.prefs, "streamFilt")), panel: None, panel_top: 0.0, fresh: false }
     }
 
     /// The rows the chosen chip lets through, with their place in the whole list. A row that can neither play
@@ -274,7 +277,15 @@ impl Streams {
 
     fn play_of(&self, i: usize) -> Play {
         let row = &self.rows[i];
-        Play::new(self.watch.clone(), &self.episode, &row.stream, &row.addon, row.res, self.series.clone())
+        let mut play = Play::new(self.watch.clone(), &self.episode, &row.stream, &row.addon, row.res, self.series.clone());
+        play.fresh = self.fresh;
+        play
+    }
+
+    /// The stream picked here plays from the beginning (Start over).
+    pub fn start_over(mut self) -> Streams {
+        self.fresh = true;
+        self
     }
 
     fn play_row(&mut self, i: usize, sv: &Services) -> Nav {
