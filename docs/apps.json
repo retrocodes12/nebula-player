@@ -36,18 +36,18 @@
       "manifestUrl": "https://play.rifflehq.in/ipk/com.nebula.player.native.manifest.json",
       "manifest": {
         "id": "com.nebula.player.native",
-        "version": "0.4.0",
+        "version": "0.5.0",
         "type": "native",
         "title": "Nebula Beta",
         "appDescription": "A beta of Nebula drawn natively on the TV, without a browser, now with the regular app's look on every screen: Home, title pages, stream lists, Search with Discover, Library, Guide, Add-ons and Settings. It has its own buffering engine, plays live channels and protected streams by itself, picks a dropped stream up again at the same second, and works with the Magic Remote's pointer on every screen. It reads the same Nebula Profile as the regular app (add-ons, Continue Watching, My List, settings) and installs beside it, so both can stay on the TV. Sign in with the code it shows, from your phone.",
         "iconUri": "https://raw.githubusercontent.com/retrocodes12/nebula-player/main/webos-native/webos/largeIcon.png",
         "sourceUrl": "https://github.com/retrocodes12/nebula-player/tree/main/webos-native",
         "rootRequired": false,
-        "ipkUrl": "https://play.rifflehq.in/ipk/com.nebula.player.native_0.4.0_arm.ipk",
+        "ipkUrl": "https://play.rifflehq.in/ipk/com.nebula.player.native_0.5.0_arm.ipk",
         "ipkHash": {
-          "sha256": "fe925dac1f39506e8d12f74287818c4bf2e6cf8ab3c9d8e9d584c7fff4e8fe63"
+          "sha256": "94f9d171f5cdfb43cd93cfd7367c86a324c895c4c99b83dd02ccc9aaf81ed9ed"
         },
-        "ipkSize": 7832442
+        "ipkSize": 7904728
       }
     },
     {
