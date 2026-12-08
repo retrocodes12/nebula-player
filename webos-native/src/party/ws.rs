@@ -110,8 +110,12 @@ fn open(url: &str) -> Result<Box<dyn Wire>, String> {
     if !head.starts_with(b"HTTP/1.1 101") {
         return Err(format!("the relay answered {}", String::from_utf8_lossy(&head).lines().next().unwrap_or("")));
     }
-    // From here a read waits only a moment (the same socket under the TLS layer).
+    // From here a read waits only a moment (the same socket under the TLS layer). Windows (a development build only)
+    // leaves a socket whose read timed out in an undefined state, so there it does not wait at all and the pump sleeps.
+    #[cfg(not(windows))]
     later.set_read_timeout(Some(Duration::from_millis(120))).ok();
+    #[cfg(windows)]
+    later.set_nonblocking(true).ok();
     Ok(wire)
 }
 
@@ -161,7 +165,10 @@ pub fn connect(url: &str) -> Socket {
                     return;
                 }
                 Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                    #[cfg(windows)]
+                    std::thread::sleep(Duration::from_millis(20));
+                }
                 Err(_) => {
                     let _ = tx.send(None);
                     return;

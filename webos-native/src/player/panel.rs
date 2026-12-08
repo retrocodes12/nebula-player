@@ -254,7 +254,7 @@ impl PlayerScreen {
         out.push(Tool::Party);
         out.push(Tool::Picture);
         out.push(Tool::Sleep);
-        if self.next_ep.is_some() && !self.stand_in() {
+        if self.next_ep.is_some() && !self.stand_in() && !self.party_guest {
             out.push(Tool::Next);
         }
         out

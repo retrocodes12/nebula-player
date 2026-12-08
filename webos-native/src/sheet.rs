@@ -8,7 +8,7 @@ use crate::theme;
 use crate::ui::{px, Button, INK_DIM};
 
 /// Pointer zone of a sheet's rows; a screen's own zones stay below it.
-pub const ZONE: u64 = 60;
+pub const ZONE: u64 = 61;
 const W: f32 = 760.0;
 const ROW_H: f32 = 64.0;
 const GAP: f32 = 10.0;

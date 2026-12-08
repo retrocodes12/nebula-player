@@ -1,10 +1,13 @@
-//! An on-screen keyboard for web addresses: the remote walks its keys, OK types.
+//! An on-screen keyboard for web addresses (or, `words`, for a message: Space in place of Clear): the remote walks
+//! its keys, OK types.
 use crate::render::{Renderer, BLACK, WHITE};
 use crate::text::{Text, MEDIUM, SEMIBOLD};
 use crate::ui::{px, Button};
 
 const ROWS: [&str; 5] = ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._/", ":?=&%@+~#,"];
 const WIDE: [&str; 4] = ["ABC", "Delete", "Clear", "Done"];
+/// The wide keys for words (a watch-party message): a space bar instead of Clear.
+const WIDE_WORDS: [&str; 4] = ["ABC", "Space", "Delete", "Send"];
 const PITCH: f32 = 86.0;
 /// The pointer spots of the keys (`pair(row, column)`; the wide keys are the row after the letters).
 const KEYBOARD: u64 = 60;
@@ -23,9 +26,20 @@ pub struct Keyboard {
     kx: usize,
     ky: usize,
     upper: bool,
+    /// Typing words, not an address (see `WIDE_WORDS`).
+    pub words: bool,
 }
 
 impl Keyboard {
+    /// A keyboard for a message.
+    pub fn for_words() -> Keyboard {
+        Keyboard { words: true, ..Keyboard::default() }
+    }
+
+    fn wide(&self) -> [&'static str; 4] {
+        if self.words { WIDE_WORDS } else { WIDE }
+    }
+
     pub fn key(&mut self, b: Button) -> Typed {
         let last = ROWS.len();
         match b {
@@ -45,8 +59,9 @@ impl Keyboard {
                     self.kx = self.kx * WIDE.len() / 10;
                 }
             }
-            Button::Ok if self.ky == last => match WIDE[self.kx] {
+            Button::Ok if self.ky == last => match self.wide()[self.kx] {
                 "ABC" => self.upper = !self.upper,
+                "Space" => self.text.push(' '),
                 "Delete" => {
                     self.text.pop();
                 }
@@ -90,7 +105,7 @@ impl Keyboard {
             }
         }
         let wide = (PITCH * 10.0 - 10.0 - 3.0 * 10.0) / WIDE.len() as f32;
-        for (i, label) in WIDE.iter().enumerate() {
+        for (i, label) in self.wide().iter().enumerate() {
             let (kx0, ky0, lit) = (x + i as f32 * (wide + 10.0), y + ROWS.len() as f32 * PITCH, self.ky == ROWS.len() && self.kx == i);
             let on = *label == "ABC" && self.upper;
             r.rrect(kx0 * s, ky0 * s, wide * s, 68.0 * s, 16.0 * s, if lit { WHITE } else if on { [255, 255, 255, 70] } else { [255, 255, 255, 20] });

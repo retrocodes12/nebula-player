@@ -13,6 +13,7 @@ mod open;
 pub use open::{cool, warm};
 mod save;
 mod party;
+mod party_panel;
 mod tracking;
 mod pictures;
 mod own;
@@ -153,6 +154,12 @@ pub struct PlayerScreen {
     party_rows: Vec<String>,
     /// Watch-party reactions: the picker while it is up, and what rises over the picture.
     react: react::Reacts,
+    /// The party's panel while it is up, and others' chat passing over the picture: (line, when).
+    party_panel: Option<party_panel::Panel>,
+    party_feed: Vec<(String, f32)>,
+    /// This TV is a guest in a party (no Next, no skipping for everyone), and one where only the host steers.
+    party_guest: bool,
+    party_locked: bool,
     /// A guest has taken the party's place once (until then nothing of its own is said to the party).
     party_synced: bool,
     segments_rx: Receiver<Segments>,
@@ -255,6 +262,10 @@ impl PlayerScreen {
             said: (false, 0),
             party_rows: Vec::new(),
             react: Default::default(),
+            party_panel: None,
+            party_feed: Vec::new(),
+            party_guest: false,
+            party_locked: false,
             party_synced: false,
             tracking: tracking::Tracking::new(&play_kind, &play_id, &sv.agent),
             segments_rx,
@@ -445,7 +456,7 @@ impl Screen for PlayerScreen {
         let lines = self.sub_key(sv.now);
         let changed = shown != self.chrome_drawn || lines != self.subs.drawn;
         (self.chrome_drawn, self.subs.drawn) = (shown, lines);
-        shown || changed || rescuing || self.react.busy(sv.now)
+        shown || changed || rescuing || self.react.busy(sv.now) | self.party_feed_busy(sv.now)
     }
 
     fn pump(&mut self, r: &mut Renderer, _t: &mut Text, _sv: &Services) -> bool {
@@ -480,6 +491,7 @@ impl Screen for PlayerScreen {
         self.paint(r, t, sv);
         if self.failed.is_none() && self.player.is_ok() && self.panel.is_none() {
             self.paint_react(r, t, sv);
+            self.paint_party(r, t, sv);
         }
     }
 

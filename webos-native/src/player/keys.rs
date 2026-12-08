@@ -37,6 +37,10 @@ impl PlayerScreen {
                     self.seek(to, sv.now);
                 }
             }
+            // Only the host controls playback: a guest's presses would be put back by the party at once.
+            Button::Ok | Button::Left | Button::Right if self.party_locked && self.started => {
+                self.subs.note = ("Only the host controls playback in this watch party.".into(), sv.now + 3.0);
+            }
             Button::Ok if self.started => {
                 // An intro or recap on screen: OK skips it, as the pill says.
                 if let Some((_, end)) = self.skip_offer(sv) {
@@ -63,6 +67,10 @@ impl PlayerScreen {
         self.chrome_until = sv.now + prefs::controls_hide(&sv.prefs);
         if self.react.picker.is_some() {
             self.react_key(b, sv);
+            return Nav::Stay;
+        }
+        if self.party_panel.is_some() {
+            self.party_panel_key(b, sv);
             return Nav::Stay;
         }
         if self.panel.is_some() {

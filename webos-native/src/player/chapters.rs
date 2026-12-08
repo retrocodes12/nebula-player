@@ -63,7 +63,8 @@ impl PlayerScreen {
 
     /// The intro or recap being offered for skipping, unless skipping is off.
     pub(super) fn skip_offer(&self, sv: &Services) -> Option<(&'static str, f64)> {
-        if prefs::skip_mode(&sv.prefs) == "off" || !self.started {
+        // A party guest skips for nobody: the host's skip moves everyone.
+        if prefs::skip_mode(&sv.prefs) == "off" || !self.started || self.party_guest {
             return None;
         }
         self.segments.at(self.live_ms(sv.now) as f64 / 1000.0)

@@ -20,6 +20,8 @@ pub const INFO: u64 = 10;
 pub const PANEL: u64 = 11;
 /// A place in the reactions picker: `row * 16 + col`.
 pub const REACT: u64 = 12;
+/// A row of the watch party's panel (0 = Write a message, then the others in it).
+pub const PARTY: u64 = 13;
 
 /// A spot in 1080p units.
 pub fn spot(s: f32, x: f32, y: f32, w: f32, h: f32, zone: u64, n: usize) {
@@ -42,6 +44,9 @@ impl PlayerScreen {
     pub(super) fn point_at(&mut self, id: u64, _sv: &Services) -> bool {
         let n = point::n(id) as usize;
         let before = (self.focus, self.menu);
+        if self.party_panel.is_some() {
+            return self.party_panel_point(id);
+        }
         match point::zone(id) {
             REACT if self.react.picker.is_some() => return self.react_point(n),
             _ if self.react.picker.is_some() => return false,
@@ -71,6 +76,16 @@ impl PlayerScreen {
         let Some(id) = id else { return Nav::Stay };
         let n = point::n(id) as usize;
         let zone = point::zone(id);
+        // The party's panel: a click on one of its rows, keys or question is OK there; beside it, it closes.
+        if self.party_panel.is_some() {
+            let ours = zone == PARTY || zone == crate::sheet::ZONE || crate::keys::Keyboard::owns(id);
+            if ours {
+                self.point_at(id, sv);
+                return self.key(Button::Ok, sv);
+            }
+            self.party_panel = None;
+            return Nav::Stay;
+        }
         // The reactions picker: a click on it is OK there, a click beside it puts it away.
         if self.react.picker.is_some() {
             if zone == REACT {
