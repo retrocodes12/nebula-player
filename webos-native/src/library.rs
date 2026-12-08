@@ -11,7 +11,7 @@ use crate::theme::{self, INK, INK2, INK3, LEFT};
 use crate::ui::{px, Button, Nav, Screen, Services, CONTENT_X};
 use std::sync::mpsc::{channel, Receiver};
 
-const TABS: [&str; 4] = ["My List", "Continue Watching", "Upcoming", "On your computer"];
+const TABS: [&str; 5] = ["My List", "Continue Watching", "Upcoming", "Friends", "On your computer"];
 const TABS_Y: f32 = 111.0;
 const HEAD_Y: f32 = 188.0;
 const GRID_Y: f32 = 234.0;
@@ -119,6 +119,9 @@ impl Library {
 
     fn choose(&mut self, tab: usize, sv: &Services) -> Nav {
         if tab == 3 {
+            return Nav::Push(Box::new(crate::friends::Friends::new(sv)));
+        }
+        if tab == 4 {
             return Nav::Push(Box::new(crate::pc::Pc::new(sv)));
         }
         self.tab = tab;

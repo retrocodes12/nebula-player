@@ -145,6 +145,7 @@ impl Detail {
                 Btn::Surprise => theme::button(r, t, s, x, y + oy - 1.0, "Surprise me", false, lit, spot),
                 Btn::Trailer => theme::button(r, t, s, x, y + oy - 1.0, "Trailer", false, lit, spot),
                 Btn::List => theme::button(r, t, s, x, y + oy - 1.0, if self.listed { "\u{2713} In My List" } else { "+ My List" }, false, lit, spot),
+                Btn::Recommend => theme::button(r, t, s, x, y + oy - 1.0, "Recommend", false, lit, spot),
             };
             x += w + 10.0;
         }

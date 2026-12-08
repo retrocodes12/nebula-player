@@ -45,6 +45,8 @@ enum Btn {
     Surprise,
     Trailer,
     List,
+    /// Recommend to a friend (signed in).
+    Recommend,
 }
 
 /// Where the page's parts were last laid out (page units, before it scrolls).
@@ -86,6 +88,10 @@ pub struct Detail {
     surprised: Option<usize>,
     /// A held OK's actions: on an episode (its place in the whole list) or, None, on Play for the film.
     sheet: Option<(crate::sheet::Sheet, Option<usize>)>,
+    /// Recommend: the friends being read, then the sheet to pick one from (with them).
+    rec_rx: Option<std::sync::mpsc::Receiver<Option<Vec<serde_json::Value>>>>,
+    rec: Option<(crate::sheet::Sheet, Vec<serde_json::Value>)>,
+    note: (String, f32),
 }
 
 /// What a held OK offers on an episode or on Play (the web player's episode sheet).
@@ -121,7 +127,7 @@ impl Detail {
         pics.want(BACKDROP, &item.background, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
         let listed = sv.library.lock().is_ok_and(|doc| mylist::contains(&doc, &item.kind, &item.id));
         crate::ratings::load(&sv.agent);
-        Detail { item, meta: None, rx, waiting: true, pics, zone: Zone::Buttons(0), seasons: Vec::new(), season: 0, episode: 0, scroll: 0.0, glide: 0.0, target: 0.0, title: Vec::new(), about: Vec::new(), overviews: HashMap::new(), laid_out: false, next: (None, "Play".into()), looked: -10.0, listed, trailer: None, ys: Ys::default(), surprised: None, sheet: None }
+        Detail { item, meta: None, rx, waiting: true, pics, zone: Zone::Buttons(0), seasons: Vec::new(), season: 0, episode: 0, scroll: 0.0, glide: 0.0, target: 0.0, title: Vec::new(), about: Vec::new(), overviews: HashMap::new(), laid_out: false, next: (None, "Play".into()), looked: -10.0, listed, trailer: None, ys: Ys::default(), surprised: None, sheet: None, rec_rx: None, rec: None, note: (String::new(), 0.0) }
     }
 
     /// The episodes of the chosen season, with their place in the whole list.
@@ -169,6 +175,9 @@ impl Detail {
             v.push(Btn::Trailer);
         }
         v.push(Btn::List);
+        if crate::account::load_creds().is_some() {
+            v.push(Btn::Recommend);
+        }
         v
     }
 
@@ -217,6 +226,38 @@ impl Detail {
         // An episode takes the show along, so the player can move on to the next one.
         let series = pick.map(|_| std::sync::Arc::new(crate::play::Series { episodes: all.to_vec() }));
         Some(Streams::new(watch, &line, &episode, series, sv))
+    }
+
+    /// Recommend: reads the friends (only mutual ones can be sent to), then offers them in a sheet.
+    fn recommend_ask(&mut self, sv: &Services) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let agent = sv.agent.clone();
+        std::thread::spawn(move || {
+            let list = crate::account::api::get(&agent, "/v1/social/friends", true).and_then(|v| v["friends"].as_array().cloned()).map(|l| l.into_iter().filter(|f| f["pending"] != true).collect());
+            let _ = tx.send(list);
+        });
+        self.rec_rx = Some(rx);
+    }
+
+    fn recommend_key(&mut self, b: Button, sv: &Services) {
+        let Some((sheet, list)) = &mut self.rec else { return };
+        let to = match sheet.key(b) {
+            crate::sheet::Pick::Stay => return,
+            crate::sheet::Pick::Closed => None,
+            crate::sheet::Pick::Chose(i) => list.get(i as usize).cloned(),
+        };
+        self.rec = None;
+        let Some(f) = to else { return };
+        let mut body = crate::friends::friend_ref(&f);
+        body["item"] = serde_json::json!({ "type": self.item.kind, "id": self.item.id, "name": self.item.name, "poster": self.item.poster });
+        body["note"] = serde_json::json!("");
+        let agent = sv.agent.clone();
+        std::thread::spawn(move || {
+            if let Err((st, w)) = crate::account::api::send(&agent, "POST", "/v1/social/recommend", &body) {
+                crate::log(&format!("recommend: not sent ({st} {w})"));
+            }
+        });
+        self.note = (format!("Recommended to {}.", crate::friends::label(&f)), sv.now + 4.0);
     }
 
     /// The title or episode a held OK is on: (its place among the episodes, or None for the film; its record id).
@@ -331,6 +372,10 @@ impl Screen for Detail {
         if self.sheet.is_some() {
             return self.sheet_key(b, sv);
         }
+        if self.rec.is_some() {
+            self.recommend_key(b, sv);
+            return Nav::Stay;
+        }
         if b == Button::Hold {
             self.open_sheet(sv);
             return Nav::Stay;
@@ -360,6 +405,7 @@ impl Screen for Detail {
                     return Nav::Stay;
                 }
                 Some(Btn::List) => self.listed = mylist::toggle(&sv.agent, &sv.library, &self.item),
+                Some(Btn::Recommend) => self.recommend_ask(sv),
                 None => {}
             },
             (Zone::Buttons(i), Button::Right) if i + 1 < buttons.len() => self.zone = Zone::Buttons(i + 1),
@@ -414,6 +460,18 @@ impl Screen for Detail {
 
     fn pump(&mut self, r: &mut Renderer, _t: &mut Text, sv: &Services) -> bool {
         let mut changed = self.pics.pump(r, sv.now, sv.frame);
+        if let Some(got) = self.rec_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.rec_rx = None;
+            changed = true;
+            match got {
+                None => self.note = ("Friends is off or could not be read. Turn it on in Library, Friends.".into(), sv.now + 5.0),
+                Some(list) if list.is_empty() => self.note = ("No friends to recommend to yet. Add some in Library, Friends.".into(), sv.now + 5.0),
+                Some(list) => {
+                    let items = list.iter().enumerate().map(|(i, f)| (crate::friends::label(f), i as u8, false)).collect();
+                    self.rec = Some((crate::sheet::Sheet::new(&format!("Recommend {}", self.item.name), "To which friend?", items), list));
+                }
+            }
+        }
         if sv.now - self.looked > 2.0 {
             // Where the viewer stopped may have moved on (a player just closed over this page).
             self.looked = sv.now;
@@ -459,6 +517,12 @@ impl Screen for Detail {
         self.paint(r, t, sv);
         if let Some((sheet, _)) = &self.sheet {
             sheet.draw(r, t, sv.s);
+        }
+        if let Some((sheet, _)) = &self.rec {
+            sheet.draw(r, t, sv.s);
+        }
+        if sv.now < self.note.1 {
+            crate::theme::toast(r, t, sv.s, &self.note.0);
         }
     }
 

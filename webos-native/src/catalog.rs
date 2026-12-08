@@ -26,6 +26,14 @@ impl Catalog {
         me
     }
 
+    /// A fixed set of titles as a page of its own (a friend's watching): no add-on to ask, no further pages.
+    pub fn of_items(title: &str, items: Vec<Item>, sv: &Services) -> Catalog {
+        let (tx, rx) = channel();
+        let _ = tx.send(items);
+        let more = More { base: String::new(), kind: String::new(), id: String::new(), addon: 0 };
+        Catalog { title: title.to_string(), more, grid: Grid::new(&sv.loader, 6, CONTENT_X, 166.0), rx: Some(rx), ended: true, status: "Loading…".into() }
+    }
+
     /// Asks for the page after the titles already shown.
     fn ask(&mut self, sv: &Services) {
         let m = &self.more;

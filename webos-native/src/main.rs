@@ -19,6 +19,7 @@ mod devrun;
 mod discover;
 mod fallback;
 mod fed;
+mod friends;
 mod gl;
 mod glyph;
 mod grid;

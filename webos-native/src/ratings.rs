@@ -40,6 +40,13 @@ pub fn load(agent: &ureq::Agent) {
     });
 }
 
+/// Every title rated (not taken back), newest first: what Friends shares.
+pub fn all() -> Vec<Value> {
+    let mut out: Vec<Value> = doc().lock().ok().and_then(|d| d.as_ref().and_then(|d| d.as_object().map(|o| o.values().filter(|r| r["rating"].as_u64().unwrap_or(0) > 0 && r["removed"].as_bool() != Some(true)).cloned().collect()))).unwrap_or_default();
+    out.sort_by(|a, b| b["at"].as_f64().unwrap_or(0.0).total_cmp(&a["at"].as_f64().unwrap_or(0.0)));
+    out
+}
+
 /// The stars the viewer gave a title (0 = none).
 pub fn of(kind: &str, id: &str) -> u8 {
     let k = crate::progress::key(kind, id);

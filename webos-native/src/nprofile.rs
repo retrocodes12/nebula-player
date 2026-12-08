@@ -93,7 +93,7 @@ enum Mode {
 }
 
 /// What a call to the service came back with.
-enum Done {
+pub(crate) enum Done {
     Me(Value),
     SignedIn { name: String, recovery: Option<String> },
     Saved(String),
@@ -118,7 +118,7 @@ fn device() -> Value {
 }
 
 /// One form's call to the account service (signing in, making or recovering a profile saves this TV's credentials).
-fn run(agent: &ureq::Agent, form: Form, v: &[String]) -> Done {
+pub(crate) fn run(agent: &ureq::Agent, form: Form, v: &[String]) -> Done {
     let agent = agent.clone();
     let handle = |s: &str| s.trim().trim_start_matches('@').to_lowercase();
     let signed = |answer: Result<Value, (u16, String)>| match answer {
