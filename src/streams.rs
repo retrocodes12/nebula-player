@@ -5,6 +5,8 @@
 mod launch;
 mod resume;
 pub use launch::note_brief;
+mod filter;
+mod panel;
 mod link;
 mod look;
 
@@ -50,13 +52,15 @@ struct Row {
     file: String,
     /// A row that opens a page rather than plays (the og's link row): its name and words.
     page: Option<(String, String)>,
+    /// What the row is, for the Filters (`filter::facets`).
+    fx: filter::Facets,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Focus {
     /// The round back button.
     Back,
-    /// A chip: 0 = ask again, 1 = All, 2.. = an add-on (shown only when two add-ons or more sent streams).
+    /// A chip: 0 = ask again, 1 = Filters, 2 = All, 3.. = an add-on (All and the add-ons only when two add-ons or more sent streams).
     Chip(usize),
     /// A card, by its place among the shown ones.
     Card(usize),
@@ -109,6 +113,10 @@ pub struct Streams {
     chips_shift: f32,
     /// The show of an episode opened from Continue Watching, while it is looked up.
     show_rx: Option<Receiver<Option<addon::Meta>>>,
+    /// What the Filters leave out (the `streamFilt` setting), and the panel while it is up: its lit line and chip.
+    filt: filter::State,
+    panel: Option<(usize, usize)>,
+    panel_top: f32,
 }
 
 /// A line of an add-on's text without the little pictures add-ons decorate it
@@ -123,22 +131,41 @@ impl Streams {
     pub fn new(watch: Watch, line: &str, episode: &str, series: Option<Arc<Series>>, sv: &Services) -> Streams {
         let (tx, rx) = channel();
         let waiting = addon::fetch_streams(sv.agent.clone(), &sv.addons, &watch.kind, &watch.id, tx);
-        let asked = sv.addons.iter().filter(|a| a.offers("stream", &watch.kind, &watch.id)).map(|a| (a.name.clone(), None)).collect();
+        let asked = addon::stream_askers(&sv.addons, &watch.kind, &watch.id).into_iter().map(|n| (n, None)).collect();
         let mut pics = Pics::new(&sv.loader);
         pics.want(BACKDROP, &watch.back, (1280.0 * sv.s) as u32, (720.0 * sv.s) as u32);
-        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, notice: (String::new(), 0.0), pics, opened: None, picked: false, asked, chosen: None, shelf: false, played: false, failed: Vec::new(), retry: false, order: Vec::new(), link: None, chips_shift: 0.0, show_rx: None }
+        Streams { line: line.to_string(), episode: episode.to_string(), series, last: crate::play::recall(&watch.kind, &watch.id), touched: false, watch, rx, waiting, done: waiting == 0, rows: Vec::new(), addons: Vec::new(), only: None, focus: Focus::Card(0), scroll: 0.0, glide: 0.0, target: 0.0, notice: (String::new(), 0.0), pics, opened: None, picked: false, asked, chosen: None, shelf: false, played: false, failed: Vec::new(), retry: false, order: Vec::new(), link: None, chips_shift: 0.0, show_rx: None, filt: filter::State::from(&crate::prefs::get(&sv.prefs, "streamFilt")), panel: None, panel_top: 0.0 }
     }
 
     /// The rows the chosen chip lets through, with their place in the whole list. A row that can neither play
     /// nor open a page (a torrent with no link service) is not shown, as the og's TV list does not.
     fn shown(&self) -> Vec<usize> {
-        let mut v: Vec<usize> = self.order.iter().copied().filter(|i| self.only.as_ref().map_or(true, |a| &self.rows[*i].addon == a) && (!self.rows[*i].stream.url.is_empty() || self.rows[*i].page.is_some())).collect();
+        let mut v: Vec<usize> = self.order.iter().copied().filter(|i| self.listed(*i) && (self.is_last(*i) || self.filt.passes(&self.rows[*i].fx))).collect();
         // The release played last time heads the list (the og's "Last played", issue #20).
         if let Some(at) = v.iter().position(|i| self.is_last(*i)) {
             let i = v.remove(at);
             v.insert(0, i);
         }
         v
+    }
+
+    /// Row `i` belongs on the list before the Filters have their say: its add-on's chip lets it through, and it plays
+    /// or opens a page.
+    fn listed(&self, i: usize) -> bool {
+        self.only.as_ref().map_or(true, |a| &self.rows[i].addon == a) && (!self.rows[i].stream.url.is_empty() || self.rows[i].page.is_some())
+    }
+
+    /// How many rows the Filters hide just now (the row played last is never one).
+    fn hidden(&self) -> usize {
+        if !self.filt.any() {
+            return 0;
+        }
+        self.order.iter().filter(|i| self.listed(**i) && !self.is_last(**i) && !self.filt.passes(&self.rows[**i].fx)).count()
+    }
+
+    /// How many chips there are: ask again and Filters, then All and the add-ons when two or more sent streams.
+    fn chip_count(&self) -> usize {
+        if self.addons.len() >= 2 { self.addons.len() + 3 } else { 2 }
     }
 
     /// Row `i` is the release chosen for this title last time.
@@ -159,9 +186,10 @@ impl Streams {
         }
     }
 
-    /// The add-on chips show only when two add-ons or more sent streams (the og's `updateStreamFilters`).
+    /// The chips show when two add-ons or more sent streams, when there are rows enough to narrow, or while the Filters
+    /// hide any (the way back to those rows never goes).
     fn chips_shown(&self) -> bool {
-        self.addons.len() >= 2
+        self.addons.len() >= 2 || self.rows.len() >= 4 || self.hidden() > 0
     }
 
     /// Where the list starts on the page: under the hero, and under the chips when they show.
@@ -193,7 +221,7 @@ impl Streams {
     fn ask_again(&mut self, sv: &Services) {
         let (tx, rx) = channel();
         self.waiting = addon::fetch_streams(sv.agent.clone(), &sv.addons, &self.watch.kind, &self.watch.id, tx);
-        self.asked = sv.addons.iter().filter(|a| a.offers("stream", &self.watch.kind, &self.watch.id)).map(|a| (a.name.clone(), None)).collect();
+        self.asked = addon::stream_askers(&sv.addons, &self.watch.kind, &self.watch.id).into_iter().map(|n| (n, None)).collect();
         (self.rx, self.done, self.only, self.focus, self.target) = (rx, self.waiting == 0, None, Focus::Card(0), 0.0);
         self.rows.clear();
         self.addons.clear();
@@ -217,7 +245,9 @@ impl Streams {
         // Never a row this TV plays in silence while another is there.
         let sounding = |i: &usize| playable(i) && !self.rows[*i].silent;
         let same = self.last.as_ref().filter(|_| mode == "same").and_then(|sig| self.order.iter().copied().filter(playable).find(|i| self.rows[*i].addon == sig.addon && crate::play::matches(&self.rows[*i].stream, sig)));
-        same.or_else(|| self.order.iter().copied().find(sounding)).or_else(|| self.order.iter().copied().find(playable))
+        // Past last time's release, never a row the Filters hide.
+        let kept = |i: &usize| self.filt.passes(&self.rows[*i].fx);
+        same.or_else(|| self.order.iter().copied().filter(kept).find(sounding)).or_else(|| self.order.iter().copied().filter(kept).find(playable))
     }
 
     /// How the pick is made by itself: Settings › Streams, or "same as last time" for a title Shelf sent.
@@ -279,6 +309,10 @@ impl Screen for Streams {
             self.link_key(b, sv);
             return Nav::Stay;
         }
+        if self.panel.is_some() {
+            self.panel_key(b, sv);
+            return Nav::Stay;
+        }
         let shown = self.shown();
         let chips = self.chips_shown();
         match (self.focus, b) {
@@ -290,7 +324,7 @@ impl Screen for Streams {
             (Focus::Card(at), Button::Down) if at + 1 < shown.len() => self.focus = Focus::Card(at + 1),
             (Focus::Card(at), Button::Up) if at > 0 => self.focus = Focus::Card(at - 1),
             // Up from the first card goes to the chips, onto the one in force, or to the back button.
-            (Focus::Card(_), Button::Up) if chips => self.focus = Focus::Chip(self.only.as_ref().and_then(|a| self.addons.iter().position(|x| x == a)).map_or(1, |i| i + 2)),
+            (Focus::Card(_), Button::Up) if chips => self.focus = Focus::Chip(self.only.as_ref().and_then(|a| self.addons.iter().position(|x| x == a)).map_or(if self.addons.len() >= 2 { 2 } else { 1 }, |i| i + 3)),
             (Focus::Card(_) | Focus::Chip(_), Button::Up) => self.focus = Focus::Back,
             (Focus::Card(at), Button::Ok) => {
                 if let Some(row) = shown.get(at).map(|i| &self.rows[*i]) {
@@ -305,11 +339,12 @@ impl Screen for Streams {
                 }
             }
             (Focus::Chip(c), Button::Left) if c > 0 => self.focus = Focus::Chip(c - 1),
-            (Focus::Chip(c), Button::Right) if c + 1 < self.addons.len() + 2 => self.focus = Focus::Chip(c + 1),
+            (Focus::Chip(c), Button::Right) if c + 1 < self.chip_count() => self.focus = Focus::Chip(c + 1),
             (Focus::Chip(_), Button::Down) if !shown.is_empty() => self.focus = Focus::Card(0),
             (Focus::Chip(0), Button::Ok) => self.ask_again(sv),
+            (Focus::Chip(1), Button::Ok) => self.panel_open(),
             (Focus::Chip(c), Button::Ok) => {
-                self.only = if c == 1 { None } else { self.addons.get(c - 2).cloned() };
+                self.only = if c == 2 { None } else { self.addons.get(c - 3).cloned() };
                 self.scroll = 0.0;
             }
             _ => {}
@@ -436,6 +471,7 @@ impl Screen for Streams {
             return self.paint_launch(r, t, sv);
         }
         self.paint(r, t, sv);
+        self.draw_panel(r, t, sv.s);
         self.draw_link(r, t, sv.s);
     }
 
@@ -461,8 +497,10 @@ impl Screen for Streams {
         let n = crate::point::n(id) as usize;
         let to = match crate::point::zone(id) {
             _ if self.link.is_some() => return false,
+            FILT if self.panel.is_some() => return self.panel_hover(n),
+            _ if self.panel.is_some() => return false,
             CARD if n < self.shown().len() => Focus::Card(n),
-            CHIP if n < self.addons.len() + 2 => Focus::Chip(n),
+            CHIP if n < self.chip_count() => Focus::Chip(n),
             BACK => Focus::Back,
             _ => return false,
         };
@@ -477,6 +515,8 @@ const CARD: u64 = 1;
 const CHIP: u64 = 2;
 pub(super) const RECHECK: u64 = 3;
 const BACK: u64 = 4;
+/// A chip in the Filters panel: its line and place, as `line * 64 + chip`.
+const FILT: u64 = 5;
 
 #[cfg(test)]
 mod tests;

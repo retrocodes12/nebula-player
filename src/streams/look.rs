@@ -47,7 +47,8 @@ pub(super) fn row_of(stream: Stream, addon: &str) -> Row {
         pills.push(provider);
     }
     let file = if rel.file.contains('.') && !rel.file.contains(' ') { rel.file.clone() } else { String::new() };
-    Row { res: rel.res, silent, title, tags, badges: rel.badges, size: rel.size, seeds: rel.seeds, pills, file, page, addon: addon.to_string(), stream }
+    let fx = super::filter::facets(&stream.name, &stream.title, &stream.url, &rel.file, rel.res, &rel.size, &rel.seeds);
+    Row { res: rel.res, silent, title, tags, badges: rel.badges, size: rel.size, seeds: rel.seeds, pills, file, page, addon: addon.to_string(), stream, fx }
 }
 
 /// A card's height: its padding, the title line (with the size and seeds beside it), the marks, the pills and
@@ -139,20 +140,25 @@ impl Streams {
         format!("{n} stream{}", if n == 1 { "" } else { "s" })
     }
 
-    /// The add-ons as chips (`#streamFilters`): ask again (an icon), All, one an add-on.
+    /// The chips (`#streamFilters`): ask again (an icon), Filters (filled while any is in force), then All and one an
+    /// add-on when two or more add-ons sent streams.
     fn paint_chips(&mut self, r: &mut Renderer, t: &mut Text, s: f32, oy: f32) {
         let y = HERO_H + 8.0 + oy;
         let chosen = match &self.only {
-            None => 1,
-            Some(a) => self.addons.iter().position(|x| x == a).map_or(1, |i| i + 2),
+            None => 2,
+            Some(a) => self.addons.iter().position(|x| x == a).map_or(2, |i| i + 3),
         };
         let focused = match self.focus {
             Focus::Chip(c) => Some(c),
             _ => None,
         };
         // The row slides (`#streamFilters` scrolls) to keep the lit chip inside the page.
-        let mut names = vec!["All".to_string()];
-        names.extend(self.addons.iter().cloned());
+        let hidden = self.hidden();
+        let mut names = vec![if hidden > 0 { format!("Filters · {hidden} hidden") } else { "Filters".to_string() }];
+        if self.addons.len() >= 2 {
+            names.push("All".to_string());
+            names.extend(self.addons.iter().cloned());
+        }
         let widths: Vec<f32> = names.iter().map(|n| theme::chip_w(t, s, n)).collect();
         if let Some(c) = focused.filter(|c| *c > 0) {
             let start = 47.0 + 7.0 + widths[..c - 1].iter().map(|w| w + 7.0).sum::<f32>();
@@ -179,7 +185,7 @@ impl Streams {
         spot(cx, cw, 0);
         let mut x = cx + cw + 7.0;
         for (i, n) in names.iter().enumerate() {
-            let on = chosen == i + 1;
+            let on = if i == 0 { self.filt.any() } else { chosen == i + 1 };
             let w = theme::chip(r, t, s, x, y, n, on, false, None);
             spot(x, w, i as u64 + 1);
             if focused == Some(i + 1) {

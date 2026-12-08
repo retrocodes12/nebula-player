@@ -449,22 +449,116 @@ pub fn fetch_meta(agent: ureq::Agent, addons: Vec<Arc<Addon>>, item: Item, tx: S
     });
 }
 
+/// The show an episode id belongs to ("tt0944947:1:2" -> "tt0944947", "tmdb:1399:1:2" -> "tmdb:1399"), as the web player reads it.
+pub fn series_root(id: &str) -> String {
+    let segs: Vec<&str> = id.split(':').collect();
+    if segs.len() < 2 {
+        return id.to_string();
+    }
+    let first = segs[0].strip_prefix("tt").unwrap_or(segs[0]);
+    if !first.is_empty() && first.chars().all(|c| c.is_ascii_digit()) {
+        segs[0].to_string()
+    } else {
+        segs[..2].join(":")
+    }
+}
+
+fn imdb_of(v: &Value) -> Option<String> {
+    let s = v.as_str()?;
+    let head = s.split(':').next()?;
+    let digits = head.strip_prefix("tt")?;
+    (5..=10).contains(&digits.len()).then_some(())?;
+    digits.chars().all(|c| c.is_ascii_digit()).then(|| head.to_string())
+}
+
+/// A title's IMDb id from its details: imdb_id, imdbId, a tt id, an IMDb link.
+pub fn meta_imdb(meta: &Value) -> Option<String> {
+    for k in ["imdb_id", "imdbId", "imdb", "id"] {
+        if let Some(t) = meta.get(k).and_then(imdb_of) {
+            return Some(t);
+        }
+    }
+    meta.get("links").and_then(Value::as_array).into_iter().flatten().find_map(|l| {
+        let u = l.get("url").and_then(Value::as_str)?;
+        let at = u.find("imdb.com/title/tt")? + "imdb.com/title/".len();
+        imdb_of(&Value::String(u[at..].split(|c: char| c == '/' || c == '?').next()?.to_string()))
+    })
+}
+
+/// The IMDb form of a title or episode id, from the title's details ("" when they give none). A catalog may name its
+/// titles its own way (tmdb:…, an add-on's own scheme); stream add-ons that know only IMDb ids are asked with this.
+/// An episode takes its own IMDb numbering when its details give it (Kitsu: imdb_id, imdbSeason, imdbEpisode), else
+/// the season and episode only of an id that says both after the show; a single absolute number is never guessed.
+pub fn imdb_alias_of(meta: &Value, id: &str, root: &str) -> String {
+    let tt = meta_imdb(meta);
+    if root == id {
+        return tt.unwrap_or_default();
+    }
+    let video = meta.get("videos").and_then(Value::as_array).into_iter().flatten().find(|v| v.get("id").and_then(Value::as_str) == Some(id));
+    let num = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_u64().or_else(|| x.as_str().and_then(|s| s.parse().ok())));
+    if let Some(v) = video {
+        let vtt = v.get("imdb_id").and_then(imdb_of).or_else(|| tt.clone());
+        if let (Some(t), Some(s), Some(e)) = (vtt, num(v, "imdbSeason"), num(v, "imdbEpisode")) {
+            if e > 0 {
+                return format!("{t}:{s}:{e}");
+            }
+        }
+    }
+    let Some(tt) = tt else { return String::new() };
+    if id.split(':').count() != root.split(':').count() + 2 {
+        return String::new();
+    }
+    let mut tail = id.rsplit(':').map(|x| x.parse::<u64>().ok());
+    let (e, s) = (tail.next().flatten(), tail.next().flatten());
+    let (s, e) = match video.map(|v| (num(v, "season"), num(v, "episode"))) {
+        Some((Some(vs), Some(ve))) => (Some(vs), Some(ve)),
+        _ => (s, e),
+    };
+    match (s, e) {
+        (Some(s), Some(e)) if e > 0 => format!("{tt}:{s}:{e}"),
+        _ => String::new(),
+    }
+}
+
+/// Asks the add-ons that give details for this title, in order, and reads its IMDb form from the first answer.
+fn imdb_alias(agent: &ureq::Agent, addons: &[Arc<Addon>], kind: &str, id: &str) -> String {
+    let root = if kind == "movie" { id.to_string() } else { series_root(id) };
+    for a in addons.iter().filter(|a| a.offers("meta", kind, &root)) {
+        if let Some(meta) = get_json(agent, &format!("{}/meta/{kind}/{root}.json", a.base)).and_then(|v| v.get("meta").cloned()).filter(Value::is_object) {
+            return imdb_alias_of(&meta, id, &root);
+        }
+    }
+    String::new()
+}
+
+/// The add-ons `fetch_streams` asks for this title, by name, in their order.
+pub fn stream_askers(addons: &[Arc<Addon>], kind: &str, id: &str) -> Vec<String> {
+    let direct = addons.iter().filter(|a| a.offers("stream", kind, id));
+    let by_imdb = addons.iter().filter(|a| !id.starts_with("tt") && !a.offers("stream", kind, id) && a.offers("stream", kind, "tt0000000"));
+    direct.chain(by_imdb).map(|a| a.name.clone()).collect()
+}
+
 /// Asks every add-on that offers streams for this title, all at once. Returns how many were asked.
+/// A title whose id is not an IMDb one is also asked of the add-ons that know only IMDb ids, under its IMDb form.
 pub fn fetch_streams(agent: ureq::Agent, addons: &[Arc<Addon>], kind: &str, id: &str, tx: Sender<StreamReply>) -> usize {
     let asked: Vec<Arc<Addon>> = addons.iter().filter(|a| a.offers("stream", kind, id)).cloned().collect();
-    let n = asked.len();
+    let by_imdb: Vec<Arc<Addon>> = if id.starts_with("tt") { Vec::new() } else { addons.iter().filter(|a| !a.offers("stream", kind, id) && a.offers("stream", kind, "tt0000000")).cloned().collect() };
+    let n = asked.len() + by_imdb.len();
     let (kind, id) = (kind.to_string(), id.to_string());
+    let all: Vec<Arc<Addon>> = addons.to_vec();
     std::thread::spawn(move || {
-        let workers: Vec<_> = asked
-            .into_iter()
-            .map(|a| {
-                let (agent, tx, kind, id) = (agent.clone(), tx.clone(), kind.clone(), id.clone());
-                std::thread::spawn(move || {
-                    let streams = get_json(&agent, &format!("{}/stream/{kind}/{id}.json", a.base)).map(|v| parse_streams(&v)).unwrap_or_default();
-                    let _ = tx.send(StreamReply::From(a.name.clone(), streams));
-                })
+        let ask = |a: Arc<Addon>, sid: String| {
+            let (agent, tx, kind) = (agent.clone(), tx.clone(), kind.clone());
+            std::thread::spawn(move || {
+                let streams = if sid.is_empty() { Vec::new() } else { get_json(&agent, &format!("{}/stream/{kind}/{sid}.json", a.base)).map(|v| parse_streams(&v)).unwrap_or_default() };
+                let _ = tx.send(StreamReply::From(a.name.clone(), streams));
             })
-            .collect();
+        };
+        let mut workers: Vec<_> = asked.into_iter().map(|a| ask(a, id.clone())).collect();
+        if !by_imdb.is_empty() {
+            let alias = imdb_alias(&agent, &all, &kind, &id);
+            workers.extend(by_imdb.into_iter().map(|a| ask(a, alias.clone())));
+        }
         for w in workers {
             let _ = w.join();
         }

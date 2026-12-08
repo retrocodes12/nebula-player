@@ -109,3 +109,24 @@ fn only_the_host_of_an_addon_is_shown() {
     assert_eq!(host_of("http://127.0.0.1:8871"), "127.0.0.1:8871");
     assert_eq!(host_of("addon.example.com/x?k=1"), "addon.example.com");
 }
+
+#[test]
+fn a_catalog_title_finds_its_imdb_form() {
+    assert_eq!(series_root("tt0944947:1:2"), "tt0944947");
+    assert_eq!(series_root("tmdb:1399:1:2"), "tmdb:1399");
+    assert_eq!(series_root("kitsu:42:3"), "kitsu:42");
+    let film = json!({"id": "tmdb:555", "imdb_id": "tt0111161"});
+    assert_eq!(imdb_alias_of(&film, "tmdb:555", "tmdb:555"), "tt0111161");
+    let linked = json!({"id": "x:9", "links": [{"name": "7.1", "category": "imdb", "url": "https://imdb.com/title/tt0068646/"}]});
+    assert_eq!(imdb_alias_of(&linked, "x:9", "x:9"), "tt0068646");
+    assert_eq!(imdb_alias_of(&json!({"id": "x:9"}), "x:9", "x:9"), "");
+    // an episode: its season and number after the show
+    let show = json!({"id": "tmdb:1399", "imdb_id": "tt0944947", "videos": [{"id": "tmdb:1399:1:2", "season": 1, "episode": 2}]});
+    assert_eq!(imdb_alias_of(&show, "tmdb:1399:1:2", "tmdb:1399"), "tt0944947:1:2");
+    // an anime: IMDb's own numbering when given, never a guessed season for an absolute number
+    let anime = json!({"id": "kitsu:42", "imdb_id": "tt2560140", "videos": [
+        {"id": "kitsu:42:30", "episode": 30, "imdb_id": "tt2560140", "imdbSeason": 2, "imdbEpisode": 5},
+        {"id": "kitsu:42:31", "episode": 31}]});
+    assert_eq!(imdb_alias_of(&anime, "kitsu:42:30", "kitsu:42"), "tt2560140:2:5");
+    assert_eq!(imdb_alias_of(&anime, "kitsu:42:31", "kitsu:42"), "");
+}
